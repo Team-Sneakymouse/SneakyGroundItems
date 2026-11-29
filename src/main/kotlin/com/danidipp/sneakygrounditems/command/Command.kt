@@ -37,8 +37,9 @@ internal class Command(
     private val migrationService: GroundItemMigrationService,
     private val lockService: LockService,
 ) {
-    private val playerSuggestions = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggest(Bukkit.getOnlinePlayers().map { it.name }.sorted(), builder)
+    private val playerSuggestions = SuggestionProvider<CommandSourceStack> { ctx, builder ->
+        val viewer = ctx.source.sender as? org.bukkit.entity.Player
+        suggest(Bukkit.getOnlinePlayers().filter { viewer == null || viewer.canSee(it) }.map { it.name }.sorted(), builder)
     }
     private val offlinePlayerSuggestions = SuggestionProvider<CommandSourceStack> { _, builder ->
         if (builder.remaining.isEmpty()) {
