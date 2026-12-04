@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
+import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
@@ -136,7 +137,7 @@ internal class PriceGunService(
         feedback(
             player,
             Component.text("Copied price: ", NamedTextColor.GRAY)
-                .append(Component.text("$stored $currency", NamedTextColor.YELLOW)),
+                .append(Component.text("${PriceFormat.format(stored)} $currency", NamedTextColor.YELLOW)),
         )
         return true
     }
@@ -162,7 +163,7 @@ internal class PriceGunService(
         val currency = mode.currency ?: return label
         return label
             .append(Component.text(" · ", NamedTextColor.DARK_GRAY))
-            .append(Component.text("${settings.price(currency)} $currency", NamedTextColor.YELLOW))
+            .append(Component.text("${PriceFormat.format(settings.price(currency))} $currency", NamedTextColor.YELLOW))
     }
 
     private fun missPoint(player: Player): Location {

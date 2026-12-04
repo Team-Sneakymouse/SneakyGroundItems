@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
+import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -24,7 +25,7 @@ internal object PriceGunLore {
             mode.currency?.let { currency ->
                 add(
                     Component.text("Price: ", NamedTextColor.GRAY)
-                        .append(Component.text("${settings.price(currency)} $currency", NamedTextColor.YELLOW)),
+                        .append(Component.text("${PriceFormat.format(settings.price(currency))} $currency", NamedTextColor.YELLOW)),
                 )
             }
         }.map { it.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) }

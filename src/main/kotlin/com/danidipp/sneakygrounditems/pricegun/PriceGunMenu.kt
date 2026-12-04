@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
+import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import com.sneakyutils.util.DisplayOnlyInventoryHolder
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.datacomponent.item.ItemLore
@@ -101,7 +102,7 @@ internal class PriceGunMenu {
         val currency = mode.currency ?: return
         val price = settings.price(currency)
         val priceLine = Component.text("Price: ", NamedTextColor.GRAY)
-            .append(Component.text("$price $currency", NamedTextColor.YELLOW))
+            .append(Component.text("${PriceFormat.format(price)} $currency", NamedTextColor.YELLOW))
         for ((slot, step) in stepSlots) {
             val sign = if (step > 0) "+" else "-"
             val small = kotlin.math.abs(step)
@@ -133,7 +134,7 @@ internal class PriceGunMenu {
             mode.currency?.let { currency ->
                 add(
                     Component.text("Price: ", NamedTextColor.GRAY)
-                        .append(Component.text("${settings.price(currency)} $currency", NamedTextColor.YELLOW)),
+                        .append(Component.text("${PriceFormat.format(settings.price(currency))} $currency", NamedTextColor.YELLOW)),
                 )
             }
             add(

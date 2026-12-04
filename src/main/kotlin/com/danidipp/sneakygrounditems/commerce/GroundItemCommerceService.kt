@@ -32,8 +32,6 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.Damageable
 import org.bukkit.plugin.Plugin
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.util.UUID
 
 internal class GroundItemCommerceService(
@@ -101,9 +99,9 @@ internal class GroundItemCommerceService(
         effectsService.playNearbySound(player.location, "lom:sfx.pricegun")
 
         val messageSuffix = if (state == GroundItemState.SALE) {
-            " price updated to $price $currency"
+            " price updated to ${PriceFormat.format(price)} $currency"
         } else {
-            " is now for sale for $price $currency"
+            " is now for sale for ${PriceFormat.format(price)} $currency"
         }
         val message = display.itemStack.displayName().append(Component.text(messageSuffix, NamedTextColor.YELLOW))
         return GroundItemCommandResult(true, message)
@@ -395,7 +393,7 @@ internal class GroundItemCommerceService(
                 Component.text("You bought ", NamedTextColor.YELLOW)
                     .append(stack.displayName())
                     .append(Component.text(" for ", NamedTextColor.YELLOW))
-                    .append(Component.text("${saleData.price} ${saleData.currency}", NamedTextColor.GOLD)),
+                    .append(Component.text("${PriceFormat.format(saleData.price)} ${saleData.currency}", NamedTextColor.GOLD)),
             )
         }
     }
@@ -452,17 +450,9 @@ internal class GroundItemCommerceService(
         setData(DataComponentTypes.LORE, ItemLore.lore(lore.map { it.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) }))
     }
 
-    private fun formatEachPrice(totalPrice: Int, quantity: Int): String {
-        val divisor = quantity.coerceAtLeast(1)
-        return BigDecimal.valueOf(totalPrice.toLong())
-            .divide(BigDecimal.valueOf(divisor.toLong()), 1, RoundingMode.HALF_UP)
-            .stripTrailingZeros()
-            .toPlainString()
-    }
-
     private fun buildPriceLabel(totalPrice: Int, currency: Currency, quantity: Int, priceColor: NamedTextColor): Component {
         val priceLabel = Component.text()
-            .append(Component.text("$totalPrice ", priceColor))
+            .append(Component.text("${PriceFormat.format(totalPrice)} ", priceColor))
             .append(Component.text(currency.toString(), NamedTextColor.GOLD))
 
         if (quantity <= 1) {
@@ -471,7 +461,7 @@ internal class GroundItemCommerceService(
 
         return priceLabel
             .append(Component.text(" (", NamedTextColor.YELLOW))
-            .append(Component.text(formatEachPrice(totalPrice, quantity), NamedTextColor.GOLD))
+            .append(Component.text(PriceFormat.formatEach(totalPrice, quantity), NamedTextColor.GOLD))
             .append(Component.text(" each)", NamedTextColor.YELLOW))
             .build()
     }
@@ -488,7 +478,7 @@ internal class GroundItemCommerceService(
         val soldMagicItemId = persistence.getSaleMagicItemId(display)
         val soldAmount = persistence.getSaleItemAmount(display)
         val message = Component.text("You gained ", NamedTextColor.YELLOW)
-            .append(Component.text("${paymentData.price} ${paymentData.currency}", NamedTextColor.GOLD))
+            .append(Component.text("${PriceFormat.format(paymentData.price)} ${paymentData.currency}", NamedTextColor.GOLD))
 
         if (soldMagicItemId == null || soldAmount == null) {
             return message
