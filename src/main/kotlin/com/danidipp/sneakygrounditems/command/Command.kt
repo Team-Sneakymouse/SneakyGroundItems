@@ -413,7 +413,7 @@ internal class Command(
         const val STEAL_PERMISSION = "sneakygrounditems.command.steal"
         const val ADMIN_PERMISSION = "sneakygrounditems.command.admin"
         const val MODERATOR_PERMISSION = "sneakygrounditems.command.moderator"
-        const val MAX_SELL_PRICE = 999_999_999
+        const val MAX_SELL_PRICE = 10_000_000
         const val UNKNOWN_CREATOR = "unknown"
     }
 

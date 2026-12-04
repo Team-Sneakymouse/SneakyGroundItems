@@ -56,7 +56,7 @@ internal class GroundItemCommerceService(
 
     fun sellGroundItem(player: Player, display: ItemDisplay, price: Int, currency: Currency): GroundItemCommandResult {
         if (price > Command.MAX_SELL_PRICE) {
-            return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${Command.MAX_SELL_PRICE}"))
+            return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${PriceFormat.format(Command.MAX_SELL_PRICE)}"))
         }
 
         if (!bankService.hasVariable(currency)) {
