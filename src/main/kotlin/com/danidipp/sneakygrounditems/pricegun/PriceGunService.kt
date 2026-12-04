@@ -22,7 +22,7 @@ import java.util.UUID
 
 /**
  * The Price Gun (`item-pricegun`): right-click fires the selected mode at the ground item you look at, up to
- * [Constants.PRICE_GUN_RANGE] blocks away; sneak-right-click on an item for sale copies its price into the gun; F opens
+ * [Constants.PRICE_GUN_RANGE] blocks away; Shift+F on an item for sale copies its price into the gun; F opens
  * [PriceGunMenu]. While held, the action bar shows the mode and price. Settings live on each gun ([PriceGunSettings]).
  */
 internal class PriceGunService(
@@ -62,10 +62,7 @@ internal class PriceGunService(
 
     /** Fires the gun in the player's main hand. */
     fun fire(player: Player) {
-        val now = System.currentTimeMillis()
-        if (now - (lastShotAt[player.uniqueId] ?: 0L) < SHOT_COOLDOWN_MS) return
-        lastShotAt[player.uniqueId] = now
-
+        if (!offCooldown(player)) return
         val gunSlot = player.inventory.heldItemSlot
         PriceGunSettings.unstack(player, gunSlot)
         val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return
@@ -74,10 +71,6 @@ internal class PriceGunService(
         val display = lookupService.findLookedAtGroundItem(player, Constants.PRICE_GUN_RANGE)
         if (display == null) {
             PriceGunEffects.shot(plugin, player, mode, missPoint(player), PriceGunEffects.Impact.FIZZLE)
-            return
-        }
-
-        if (player.isSneaking && persistence.getGroundItemState(display) == GroundItemState.SALE && sample(player, gunSlot, display)) {
             return
         }
 
@@ -107,6 +100,28 @@ internal class PriceGunService(
     fun openMenu(player: Player) {
         PriceGunSettings.unstack(player, player.inventory.heldItemSlot)
         menu.open(player, player.inventory.heldItemSlot)
+    }
+
+    /** Copies the price and currency of the sale item the player aims at into the gun in their main hand. */
+    fun copyPrice(player: Player) {
+        if (!offCooldown(player)) return
+        val gunSlot = player.inventory.heldItemSlot
+        PriceGunSettings.unstack(player, gunSlot)
+        val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return
+        val display = lookupService.findLookedAtGroundItem(player, Constants.PRICE_GUN_RANGE)
+            ?.takeIf { persistence.getGroundItemState(it) == GroundItemState.SALE }
+        if (display == null || !sample(player, gunSlot, display)) {
+            val mode = PriceGunSettings.of(gun).mode
+            PriceGunEffects.shot(plugin, player, mode, display?.location ?: missPoint(player), PriceGunEffects.Impact.FIZZLE)
+            feedback(player, Component.text("Aim at an item for sale to copy its price", NamedTextColor.GRAY))
+        }
+    }
+
+    private fun offCooldown(player: Player): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - (lastShotAt[player.uniqueId] ?: 0L) < SHOT_COOLDOWN_MS) return false
+        lastShotAt[player.uniqueId] = now
+        return true
     }
 
     /** Copies a sale item's price and currency into the gun. False when the item's sale data can't be read. */

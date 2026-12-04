@@ -26,12 +26,12 @@ internal class PriceGunListener(
         service.fire(event.player)
     }
 
-    /** F with the gun in the main hand opens the menu instead of swapping hands. */
+    /** With the gun in the main hand, F opens the menu and Shift+F copies a price, instead of swapping hands. */
     @EventHandler(ignoreCancelled = true)
     fun onSwapHands(event: PlayerSwapHandItemsEvent) {
         if (!SneakyItemsAPI.isItem(event.player.inventory.itemInMainHand, PriceGunService.ITEM_ID)) return
         event.isCancelled = true
-        service.openMenu(event.player)
+        if (event.player.isSneaking) service.copyPrice(event.player) else service.openMenu(event.player)
     }
 
     @EventHandler
