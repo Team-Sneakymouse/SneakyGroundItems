@@ -2,6 +2,7 @@ package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.command.Command
 import com.danidipp.sneakygrounditems.commerce.Currency
+import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import io.papermc.paper.dialog.Dialog
 import io.papermc.paper.registry.data.dialog.ActionButton
 import io.papermc.paper.registry.data.dialog.DialogBase
@@ -13,20 +14,55 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickCallback
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.entity.Player
+import java.math.BigDecimal
 
 /**
  * The Price Gun menu's "type an exact price" dialog for the gun in [gunSlot]. Either button returns to the menu
  * through [back].
  */
 internal object PriceGunDialog {
-    /** Digits only, ignoring spaces, commas, dots and underscores used as separators; capped at the sell limit. */
+    private val PRICE = Regex(
+        """(\d[\d .,'_]*|[.,]\d+)\s*(?:(thousand|k|million|mill|mil|m|billion|bil|b)(?![a-z]))?\s*([a-z]+)?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MULTIPLIERS = listOf("k", "thousand").associateWith { 1_000L } +
+        listOf("m", "mil", "mill", "million").associateWith { 1_000_000L } +
+        listOf("b", "bil", "billion").associateWith { 1_000_000_000L }
+    private val CURRENCY_WORDS = Currency.entries.flatMap { listOf(it.id, it.id + "s", it.id.take(1)) }.toSet() + setOf("pennies", "coin", "coins")
+
+    /**
+     * Reads a price the way players write one: `1500`, `1,500`, `1.500`, `1 500`, `1.5k`, `1,3m`, `2 million`,
+     * `500 gold`. Without a suffix, a lone `.` or `,` before exactly three digits separates thousands; anything else
+     * is a decimal point, and the price must come out whole. Capped at the sell limit; null when it can't be read.
+     */
     fun parsePrice(raw: String): Int? {
-        val digits = raw.trim().filterNot { it == ' ' || it == ',' || it == '.' || it == '_' }
-        if (digits.isEmpty() || !digits.all(Char::isDigit)) return null
-        return digits.trimStart('0').ifEmpty { "0" }
-            .let { if (it.length > 10) Command.MAX_SELL_PRICE.toLong() else it.toLong() }
-            .coerceAtMost(Command.MAX_SELL_PRICE.toLong())
-            .toInt()
+        val match = PRICE.matchEntire(raw.trim()) ?: return null
+        val (number, suffix, word) = match.destructured
+        if (word.isNotEmpty() && word.lowercase() !in CURRENCY_WORDS) return null
+        val multiplier = if (suffix.isEmpty()) 1L else MULTIPLIERS.getValue(suffix.lowercase())
+        val value = parseNumber(number.filterNot { it == ' ' || it == '\'' || it == '_' }, decimalLikely = suffix.isNotEmpty())
+            ?.multiply(BigDecimal.valueOf(multiplier)) ?: return null
+        if (value.stripTrailingZeros().scale() > 0) return null
+        return value.min(BigDecimal.valueOf(Command.MAX_SELL_PRICE.toLong())).toInt()
+    }
+
+    /** [number] holds digits, `.` and `,`. Which of those is the decimal point is worked out from their positions. */
+    private fun parseNumber(number: String, decimalLikely: Boolean): BigDecimal? {
+        val separators = number.filter { it == '.' || it == ',' }
+        if (separators.isEmpty()) return BigDecimal(number)
+        val last = separators.last()
+        val lastIndex = number.lastIndexOf(last)
+        val decimal = when {
+            separators.toSet().size > 1 -> separators.count { it == last } == 1
+            separators.length > 1 -> false
+            else -> decimalLikely || number.length - lastIndex - 1 != 3 || lastIndex == 0
+        }
+        val whole = if (decimal) number.substring(0, lastIndex) else number
+        val fraction = if (decimal) number.substring(lastIndex + 1) else ""
+        val groups = whole.split('.', ',')
+        if (groups.size > 1 && (groups.first().isEmpty() || groups.drop(1).any { it.length != 3 })) return null
+        if (groups.any { !it.all(Char::isDigit) } || fraction.any { !it.isDigit() }) return null
+        return BigDecimal(groups.joinToString("").ifEmpty { "0" } + "." + fraction.ifEmpty { "0" })
     }
 
     fun show(player: Player, gunSlot: Int, currency: Currency, back: (Player) -> Unit, error: Component? = null) {
@@ -42,7 +78,7 @@ internal object PriceGunDialog {
                 val who = audience as? Player ?: return@customClick
                 val price = parsePrice(response.getText("price").orEmpty())
                 if (price == null || price < PriceGunSettings.MIN_PRICE) {
-                    show(who, gunSlot, currency, back, Component.text("Type a whole number of at least 1.", NamedTextColor.RED))
+                    show(who, gunSlot, currency, back, Component.text("Type a price of at least 1, like 1500, 1.5k or 2m.", NamedTextColor.RED))
                     return@customClick
                 }
                 if (PriceGunSettings.update(who, gunSlot) { it.withPrice(currency, price.toLong()) } != null) {
@@ -66,7 +102,7 @@ internal object PriceGunDialog {
                         .inputs(
                             listOf(
                                 DialogInput.text("price", Component.text("Price ($currency)"))
-                                    .initial(current.toString())
+                                    .initial(PriceFormat.format(current))
                                     .maxLength(13)
                                     .build(),
                             ),
