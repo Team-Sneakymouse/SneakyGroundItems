@@ -1,6 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.command.Command
+import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.commerce.Currency
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,6 +36,6 @@ class PriceGunModeTest {
             .withPrice(Currency.GOLD, Long.MAX_VALUE)
         assertEquals(250, settings.price(Currency.SILVER))
         assertEquals(PriceGunSettings.MIN_PRICE, settings.price(Currency.PENNY))
-        assertEquals(Command.MAX_SELL_PRICE, settings.price(Currency.GOLD))
+        assertEquals(Constants.MAX_SELL_PRICE, settings.price(Currency.GOLD))
     }
 }

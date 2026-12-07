@@ -1,6 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.command.Command
+import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.commerce.Currency
 import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import io.papermc.paper.dialog.Dialog
@@ -43,7 +43,7 @@ internal object PriceGunDialog {
         val value = parseNumber(number.filterNot { it == ' ' || it == '\'' || it == '_' }, decimalLikely = suffix.isNotEmpty())
             ?.multiply(BigDecimal.valueOf(multiplier)) ?: return null
         if (value.stripTrailingZeros().scale() > 0) return null
-        return value.min(BigDecimal.valueOf(Command.MAX_SELL_PRICE.toLong())).toInt()
+        return value.min(BigDecimal.valueOf(Constants.MAX_SELL_PRICE.toLong())).toInt()
     }
 
     /** [number] holds digits, `.` and `,`. Which of those is the decimal point is worked out from their positions. */

@@ -15,7 +15,6 @@ import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditSer
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
 import com.danidipp.sneakygrounditems.interaction.GroundItemInventoryService
-import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemCommandResult
 import com.danidipp.sneakygrounditems.model.GroundItemPolicy
@@ -42,21 +41,15 @@ internal class GroundItemCommerceService(
     private val displayService: GroundItemDisplayService,
     private val bankService: BankService,
     private val metadataService: GroundItemMetadataService,
-    private val lookupService: GroundItemLookupService,
     private val runtimeState: GroundItemRuntimeStateService,
     private val inventoryService: GroundItemInventoryService,
     private val effectsService: GroundItemEffectsService,
     private val auditService: GroundItemAuditService,
     private val paymentItem: (Currency) -> ItemStack = ::createPaymentStack,
 ) {
-    fun sellGroundItem(player: Player, price: Int, currency: Currency): GroundItemCommandResult {
-        val display = lookupService.findLookedAtGroundItem(player) ?: return GroundItemCommandResult(false, null)
-        return sellGroundItem(player, display, price, currency)
-    }
-
     fun sellGroundItem(player: Player, display: ItemDisplay, price: Int, currency: Currency): GroundItemCommandResult {
-        if (price > Command.MAX_SELL_PRICE) {
-            return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${PriceFormat.format(Command.MAX_SELL_PRICE)}"))
+        if (price > Constants.MAX_SELL_PRICE) {
+            return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${PriceFormat.format(Constants.MAX_SELL_PRICE)}"))
         }
 
         if (!bankService.hasVariable(currency)) {

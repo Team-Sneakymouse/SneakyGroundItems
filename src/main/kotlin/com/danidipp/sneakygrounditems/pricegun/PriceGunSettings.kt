@@ -1,6 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.command.Command
+import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.commerce.Currency
 import com.sneakyitems.api.SneakyItemsAPI
 import org.bukkit.NamespacedKey
@@ -79,7 +79,7 @@ internal data class PriceGunSettings(
             gun.lore(PriceGunLore.build(definitionLore, settings))
         }
 
-        /** Sale prices start at 1, as `/grounditem sell` requires, and stop at the sell limit. */
-        fun clampPrice(price: Long): Int = price.coerceIn(MIN_PRICE.toLong(), Command.MAX_SELL_PRICE.toLong()).toInt()
+        /** Sale prices start at 1 and stop at the sell limit. */
+        fun clampPrice(price: Long): Int = price.coerceIn(MIN_PRICE.toLong(), Constants.MAX_SELL_PRICE.toLong()).toInt()
     }
 }

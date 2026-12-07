@@ -25,7 +25,6 @@ internal class GroundItemPluginBootstrap(
                     persistence = context.persistence,
                     lookupService = context.lookupService,
                     interactionService = context.interactionService,
-                    commerceService = context.commerceService,
                     theftService = context.theftService,
                     migrationService = context.migrationService,
                     lockService = context.lockService,

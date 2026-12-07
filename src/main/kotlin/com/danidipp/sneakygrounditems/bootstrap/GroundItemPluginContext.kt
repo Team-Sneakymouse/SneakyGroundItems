@@ -55,7 +55,6 @@ internal data class GroundItemPluginContext(
                 displayService = displayService,
                 bankService = BankService(),
                 metadataService = metadataService,
-                lookupService = lookupService,
                 runtimeState = runtimeState,
                 inventoryService = inventoryService,
                 effectsService = effectsService,

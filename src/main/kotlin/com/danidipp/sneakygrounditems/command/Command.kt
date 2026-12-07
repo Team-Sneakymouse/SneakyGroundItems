@@ -1,7 +1,5 @@
 package com.danidipp.sneakygrounditems.command
 
-import com.danidipp.sneakygrounditems.commerce.Currency
-import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
 import com.danidipp.sneakygrounditems.commerce.GroundItemTheftService
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.interaction.GroundItemInteractionService
@@ -12,7 +10,6 @@ import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.DoubleArgumentType
-import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.ArgumentBuilder
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -32,14 +29,10 @@ internal class Command(
     private val persistence: PersistenceService,
     private val lookupService: GroundItemLookupService,
     private val interactionService: GroundItemInteractionService,
-    private val commerceService: GroundItemCommerceService,
     private val theftService: GroundItemTheftService,
     private val migrationService: GroundItemMigrationService,
     private val lockService: LockService,
 ) {
-    private val playerSuggestions = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggest(Bukkit.getOnlinePlayers().map { it.name }.sorted(), builder)
-    }
     private val offlinePlayerSuggestions = SuggestionProvider<CommandSourceStack> { _, builder ->
         if (builder.remaining.isEmpty()) {
             builder.buildFuture()
@@ -47,87 +40,29 @@ internal class Command(
             suggest(Bukkit.getOfflinePlayers().mapNotNull { it.name }.sorted(), builder)
         }
     }
-    private val currencySuggestions = SuggestionProvider<CommandSourceStack> { _, builder ->
-        suggest(Currency.entries.map { it.id }, builder)
-    }
 
     fun build(): LiteralCommandNode<CommandSourceStack> =
         Commands.literal("grounditem")
             .requires { source ->
                 source.sender.hasAnyPermission(
-                    LOCK_PERMISSION,
-                    UNLOCK_PERMISSION,
                     POP_PERMISSION,
-                    SELL_PERMISSION,
                     STEAL_PERMISSION,
                     ADMIN_PERMISSION,
                     MODERATOR_PERMISSION,
                 )
             }
-            .executes { fail(it, "Missing subcommand. Usage: /grounditem <lock|unlock|pop|sell|steal|migrate|check> ...") }
-            .then(buildLockCommand())
-            .then(buildUnlockCommand())
+            .executes { fail(it, "Missing subcommand. Usage: /grounditem <pop|steal|migrate|check> ...") }
             .then(buildPopCommand())
-            .then(buildSellCommand())
             .then(buildStealCommand())
             .then(buildMigrateCommand())
             .then(buildCheckCommand())
             .build()
-
-    private fun buildLockCommand(): LiteralArgumentBuilder<CommandSourceStack> =
-        Commands.literal("lock")
-            .requires { it.sender.hasAnyPermission(LOCK_PERMISSION, ADMIN_PERMISSION) }
-            .executes { lockOrUnlock(it, lock = true, targetName = null) }
-            .then(
-                Commands.literal("showoff")
-                    .executes { lockOrUnlock(it, lock = true, targetName = null, showoff = true) }
-                    .then(
-                        Commands.argument("playerName", StringArgumentType.word())
-                            .suggests(playerSuggestions)
-                            .executes {
-                                lockOrUnlock(it, lock = true, targetName = StringArgumentType.getString(it, "playerName"), showoff = true)
-                            }
-                    )
-            )
-            .then(
-                Commands.argument("playerName", StringArgumentType.word())
-                    .suggests(playerSuggestions)
-                    .executes { lockOrUnlock(it, lock = true, targetName = StringArgumentType.getString(it, "playerName")) }
-            )
-
-    private fun buildUnlockCommand(): LiteralArgumentBuilder<CommandSourceStack> =
-        Commands.literal("unlock")
-            .requires { it.sender.hasAnyPermission(UNLOCK_PERMISSION, ADMIN_PERMISSION) }
-            .executes { lockOrUnlock(it, lock = false, targetName = null) }
-            .then(
-                Commands.argument("playerName", StringArgumentType.word())
-                    .suggests(playerSuggestions)
-                    .executes { lockOrUnlock(it, lock = false, targetName = StringArgumentType.getString(it, "playerName")) }
-            )
 
     private fun buildPopCommand(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("pop")
             .requires { it.sender.hasPermission(POP_PERMISSION) }
             .then(buildPopRaycastCommand())
             .then(buildPopCoordinatesCommand())
-
-    private fun buildSellCommand(): LiteralArgumentBuilder<CommandSourceStack> =
-        Commands.literal("sell")
-            .requires { it.sender.hasAnyPermission(SELL_PERMISSION, ADMIN_PERMISSION) }
-            .then(
-                Commands.argument("amount", IntegerArgumentType.integer(1, MAX_SELL_PRICE))
-                    .then(
-                        Commands.argument("currency", StringArgumentType.word())
-                            .suggests(currencySuggestions)
-                            .executes {
-                                sell(
-                                    it,
-                                    IntegerArgumentType.getInteger(it, "amount"),
-                                    StringArgumentType.getString(it, "currency"),
-                                )
-                            }
-                    )
-            )
 
     private fun buildMigrateCommand(): LiteralArgumentBuilder<CommandSourceStack> =
         Commands.literal("migrate")
@@ -203,30 +138,6 @@ internal class Command(
                             )
                     )
             )
-
-    private fun lockOrUnlock(
-        context: CommandContext<CommandSourceStack>,
-        lock: Boolean,
-        targetName: String?,
-        showoff: Boolean = false,
-    ): Int {
-        val sender = context.source.sender
-        val targetedPlayer = resolveTargetPlayer(sender, targetName) ?: return 0
-        val display = lookupService.findLookedAtGroundItem(targetedPlayer)
-            ?: return fail(context, "Not looking at a ground item")
-
-        val result = if (lock) lockService.lock(sender, display, showoff) else lockService.unlock(sender, display)
-        sender.sendMessage(result.message)
-        return if (result.outcome == LockService.Outcome.DENIED) 0 else Command.SINGLE_SUCCESS
-    }
-
-    private fun sell(context: CommandContext<CommandSourceStack>, amount: Int, currencyId: String): Int {
-        val player = context.source.sender as? Player ?: return fail(context, "Only players can run /grounditem sell")
-        val currency = Currency.fromId(currencyId) ?: return fail(context, "Unknown currency")
-        val result = commerceService.sellGroundItem(player, amount, currency)
-        if (result.message != null) player.sendMessage(result.message)
-        return if (result.success) Command.SINGLE_SUCCESS else 0
-    }
 
     private fun steal(context: CommandContext<CommandSourceStack>): Int {
         val player = context.source.sender as? Player ?: return fail(context, "Only players can run /grounditem steal")
@@ -324,20 +235,6 @@ internal class Command(
         return Command.SINGLE_SUCCESS
     }
 
-    private fun resolveTargetPlayer(sender: CommandSender, targetName: String?): Player? {
-        if (targetName != null) {
-            return Bukkit.getPlayer(targetName) ?: run {
-                sender.sendMessage("Player not found")
-                null
-            }
-        }
-
-        return sender as? Player ?: run {
-            sender.sendMessage("Only players can use this form of /grounditem")
-            null
-        }
-    }
-
     private fun countGroundItems(predicate: (ItemDisplay) -> Boolean): GroundItemAuditCounts {
         return loadedGroundItemDisplays()
             .filter(predicate)
@@ -406,14 +303,10 @@ internal class Command(
     companion object {
         const val DEFAULT_POP_RADIUS = 2.5
         const val DEFAULT_CHECK_RANGE = 5.0
-        const val LOCK_PERMISSION = "sneakygrounditems.command.lock"
-        const val UNLOCK_PERMISSION = "sneakygrounditems.command.unlock"
         const val POP_PERMISSION = "sneakygrounditems.command.pop"
-        const val SELL_PERMISSION = "sneakygrounditems.command.sell"
         const val STEAL_PERMISSION = "sneakygrounditems.command.steal"
         const val ADMIN_PERMISSION = "sneakygrounditems.command.admin"
         const val MODERATOR_PERMISSION = "sneakygrounditems.command.moderator"
-        const val MAX_SELL_PRICE = 10_000_000
         const val UNKNOWN_CREATOR = "unknown"
     }
 

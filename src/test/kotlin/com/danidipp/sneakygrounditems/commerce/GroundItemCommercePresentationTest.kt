@@ -130,7 +130,7 @@ class GroundItemCommercePresentationTest {
             commerce = GroundItemCommerceService(
                 testPlugin(), persistence, locks, placement,
                 GroundItemDisplayService(persistence, locks, placement, metadata), bank, metadata,
-                mock(GroundItemLookupService::class.java), runtime, inventory,
+                runtime, inventory,
                 mock(GroundItemEffectsService::class.java), mock(GroundItemAuditService::class.java),
                 { paymentCreations++; payment },
             )
