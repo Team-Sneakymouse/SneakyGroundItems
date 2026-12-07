@@ -9,6 +9,7 @@ import io.papermc.paper.registry.data.dialog.DialogBase
 import io.papermc.paper.registry.data.dialog.action.DialogAction
 import io.papermc.paper.registry.data.dialog.body.DialogBody
 import io.papermc.paper.registry.data.dialog.input.DialogInput
+import io.papermc.paper.registry.data.dialog.input.SingleOptionDialogInput
 import io.papermc.paper.registry.data.dialog.type.DialogType
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickCallback
@@ -17,8 +18,8 @@ import org.bukkit.entity.Player
 import java.math.BigDecimal
 
 /**
- * The Price Gun menu's "type an exact price" dialog for the gun in [gunSlot]. Either button returns to the menu
- * through [back].
+ * The Price Gun menu's "type an exact price" dialog for the gun in [gunSlot], with a choice of whether the price is
+ * for the whole stack or each item. Either button returns to the menu through [back].
  */
 internal object PriceGunDialog {
     private val PRICE = Regex(
@@ -65,25 +66,33 @@ internal object PriceGunDialog {
         return BigDecimal(groups.joinToString("").ifEmpty { "0" } + "." + fraction.ifEmpty { "0" })
     }
 
-    fun show(player: Player, gunSlot: Int, currency: Currency, back: (Player) -> Unit, error: Component? = null) {
+    fun show(
+        player: Player,
+        gunSlot: Int,
+        currency: Currency,
+        back: (Player) -> Unit,
+        error: Component? = null,
+        basis: PriceBasis? = null,
+    ) {
         val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return
         val settings = PriceGunSettings.of(gun)
         val current = settings.price(currency)
-        val per = if (settings.basis == PriceBasis.EACH) "for each item" else "for the whole stack"
+        val selected = basis ?: settings.basis
         val body = buildList {
-            add(DialogBody.plainMessage(Component.text("Type the $currency price $per. Switch per item / per stack in the menu.")))
+            add(DialogBody.plainMessage(Component.text("Type the $currency price this gun sets, for the whole stack or for each item in it.")))
             if (error != null) add(DialogBody.plainMessage(error))
         }
         val confirm = ActionButton.create(
             Component.text("Set price", NamedTextColor.GREEN), Component.text("Use this $currency price"), 100,
             DialogAction.customClick({ response, audience ->
                 val who = audience as? Player ?: return@customClick
+                val chosen = response.getText(BASIS_INPUT)?.let(PriceBasis::fromId) ?: selected
                 val price = parsePrice(response.getText("price").orEmpty())
                 if (price == null || price < PriceGunSettings.MIN_PRICE) {
-                    show(who, gunSlot, currency, back, Component.text("Type a price of at least 1, like 1500, 1.5k or 2m.", NamedTextColor.RED))
+                    show(who, gunSlot, currency, back, Component.text("Type a price of at least 1, like 1500, 1.5k or 2m.", NamedTextColor.RED), chosen)
                     return@customClick
                 }
-                if (PriceGunSettings.update(who, gunSlot) { it.withPrice(currency, price.toLong()) } != null) {
+                if (PriceGunSettings.update(who, gunSlot) { it.withBasis(chosen).withPrice(currency, price.toLong()) } != null) {
                     PriceGunEffects.playPriceSet(who)
                     back(who)
                 }
@@ -107,6 +116,17 @@ internal object PriceGunDialog {
                                     .initial(PriceFormat.format(current))
                                     .maxLength(13)
                                     .build(),
+                                DialogInput.singleOption(
+                                    BASIS_INPUT,
+                                    Component.text("Price for"),
+                                    PriceBasis.entries.map { option ->
+                                        SingleOptionDialogInput.OptionEntry.create(
+                                            option.id,
+                                            Component.text(if (option == PriceBasis.EACH) "Each item" else "Whole stack"),
+                                            option == selected,
+                                        )
+                                    },
+                                ).build(),
                             ),
                         )
                         .build(),
@@ -115,4 +135,6 @@ internal object PriceGunDialog {
         }
         player.showDialog(dialog)
     }
+
+    private const val BASIS_INPUT = "basis"
 }

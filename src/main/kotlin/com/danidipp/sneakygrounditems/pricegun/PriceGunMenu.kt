@@ -1,7 +1,5 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.commerce.Currency
-import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import com.sneakyutils.util.DisplayOnlyInventoryHolder
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.datacomponent.item.ItemLore
@@ -20,8 +18,8 @@ import org.bukkit.inventory.ItemStack
 
 /**
  * The Price Gun menu (F with the gun). Two rows drawn over per-mode background art (`lom:price_gun_menu_<mode>`):
- * currency modes in slots 1-3, lock modes in 5-7, and for currency modes a per item / per stack toggle in slot 4 and
- * price steppers and a "type a price" field on the second row. Clicks update the menu in place; clicking the selected mode closes it.
+ * currency modes in slots 1-3, lock modes in 5-7, and for currency modes price steppers and a "type a price" field
+ * on the second row (where the price can also be made per item). Clicks update the menu in place; clicking the selected mode closes it.
  */
 internal class PriceGunMenu {
     /** [gunSlot]: the inventory slot of the gun being edited, so the menu keeps editing that gun. */
@@ -69,13 +67,6 @@ internal class PriceGunMenu {
         }
 
         val currency = mode.currency ?: return
-        if (rawSlot == BASIS_SLOT) {
-            val settings = PriceGunSettings.update(player, holder.gunSlot) { it.withBasis(it.basis.toggled()) } ?: return
-            PriceGunEffects.playModeSelect(player)
-            refresh(view, settings)
-            return
-        }
-
         val step = stepSlots[rawSlot]
         if (step != null) {
             val delta = if (shift) step * 10 else step
@@ -110,7 +101,6 @@ internal class PriceGunMenu {
         val currency = mode.currency ?: return
         val priceLine = Component.text("Price: ", NamedTextColor.GRAY)
             .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW))
-        inventory.setItem(BASIS_SLOT, basisButton(settings, currency, priceLine))
         for ((slot, step) in stepSlots) {
             val sign = if (step > 0) "+" else "-"
             val small = kotlin.math.abs(step)
@@ -131,23 +121,9 @@ internal class PriceGunMenu {
         val typeField = icon(
             model = INVISIBLE_MODEL,
             name = Component.text("Set $currency price", NamedTextColor.GOLD),
-            lore = listOf(priceLine, hint("Click", "to type an exact price")),
+            lore = listOf(priceLine, hint("Click", "to type an exact price, per stack or per item")),
         )
         for (slot in TYPE_SLOTS) inventory.setItem(slot, typeField)
-    }
-
-    private fun basisButton(settings: PriceGunSettings, currency: Currency, priceLine: Component): ItemStack {
-        val perItem = settings.basis == PriceBasis.EACH
-        val example = PriceFormat.format(settings.saleTotal(currency, EXAMPLE_STACK))
-        return icon(
-            model = if (perItem) PriceGunMode.forCurrency(currency)?.icon ?: STACK_MODEL else STACK_MODEL,
-            name = Component.text(if (perItem) "Per item" else "Per stack", NamedTextColor.GOLD),
-            lore = listOf(
-                priceLine,
-                Component.text("A stack of $EXAMPLE_STACK sells for $example $currency", NamedTextColor.GRAY),
-                hint("Click", if (perItem) "to price whole stacks" else "to price each item"),
-            ),
-        )
     }
 
     private fun modeButton(settings: PriceGunSettings, mode: PriceGunMode, selected: Boolean): ItemStack {
@@ -193,9 +169,6 @@ internal class PriceGunMenu {
     companion object {
         private const val SIZE = 18
         private const val BACKGROUND_SLOT = 0
-        private const val BASIS_SLOT = 4
-        private const val EXAMPLE_STACK = 16
-        private val STACK_MODEL = NamespacedKey.minecraft("bundle")
         private val TYPE_SLOTS = 11..15
         private val PLUS_MODEL = NamespacedKey("lom", "price_gun_plus")
         private val MINUS_MODEL = NamespacedKey("lom", "price_gun_minus")
