@@ -67,9 +67,11 @@ internal object PriceGunDialog {
 
     fun show(player: Player, gunSlot: Int, currency: Currency, back: (Player) -> Unit, error: Component? = null) {
         val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return
-        val current = PriceGunSettings.of(gun).price(currency)
+        val settings = PriceGunSettings.of(gun)
+        val current = settings.price(currency)
+        val per = if (settings.basis == PriceBasis.EACH) "for each item" else "for the whole stack"
         val body = buildList {
-            add(DialogBody.plainMessage(Component.text("Type the $currency price this gun sets.")))
+            add(DialogBody.plainMessage(Component.text("Type the $currency price $per. Switch per item / per stack in the menu.")))
             if (error != null) add(DialogBody.plainMessage(error))
         }
         val confirm = ActionButton.create(

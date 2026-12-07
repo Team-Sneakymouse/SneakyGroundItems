@@ -90,8 +90,18 @@ internal class PriceGunService(
             }
 
             else -> {
-                val result = commerceService.sellGroundItem(player, display, settings.price(currency), currency)
-                (if (result.success) PriceGunEffects.Impact.HIT else PriceGunEffects.Impact.FIZZLE) to result.message
+                val amount = display.itemStack.amount
+                val total = settings.saleTotal(currency, amount)
+                if (total > Constants.MAX_SELL_PRICE) {
+                    PriceGunEffects.Impact.FIZZLE to Component.text(
+                        "$amount × ${PriceFormat.format(settings.price(currency))} $currency is over the " +
+                            "${PriceFormat.format(Constants.MAX_SELL_PRICE)} limit",
+                        NamedTextColor.RED,
+                    )
+                } else {
+                    val result = commerceService.sellGroundItem(player, display, total.toInt(), currency)
+                    (if (result.success) PriceGunEffects.Impact.HIT else PriceGunEffects.Impact.FIZZLE) to result.message
+                }
             }
         }
         PriceGunEffects.shot(plugin, player, mode, display.location, impact)
@@ -129,15 +139,15 @@ internal class PriceGunService(
     private fun sample(player: Player, gunSlot: Int, display: ItemDisplay): Boolean {
         val currency = persistence.getCurrency(display) ?: return false
         val mode = PriceGunMode.forCurrency(currency) ?: return false
-        val price = persistence.getPrice(display) ?: return false
-        val stored = PriceGunSettings.update(player, gunSlot) {
-            it.withMode(mode).withPrice(currency, price.toLong())
-        }?.price(currency) ?: return false
+        val total = persistence.getPrice(display) ?: return false
+        val amount = display.itemStack.amount
+        val stored = PriceGunSettings.update(player, gunSlot) { it.withMode(mode).copySale(currency, total, amount) }
+            ?: return false
         PriceGunEffects.sample(plugin, player, mode, display.location)
         feedback(
             player,
             Component.text("Copied price: ", NamedTextColor.GRAY)
-                .append(Component.text("${PriceFormat.format(stored)} $currency", NamedTextColor.YELLOW)),
+                .append(Component.text(stored.priceText(currency), NamedTextColor.YELLOW)),
         )
         return true
     }
@@ -163,7 +173,7 @@ internal class PriceGunService(
         val currency = mode.currency ?: return label
         return label
             .append(Component.text(" · ", NamedTextColor.DARK_GRAY))
-            .append(Component.text("${PriceFormat.format(settings.price(currency))} $currency", NamedTextColor.YELLOW))
+            .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW))
     }
 
     private fun missPoint(player: Player): Location {

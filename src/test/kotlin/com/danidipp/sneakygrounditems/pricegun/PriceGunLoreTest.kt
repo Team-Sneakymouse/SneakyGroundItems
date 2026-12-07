@@ -22,6 +22,15 @@ class PriceGunLoreTest {
     }
 
     @Test
+    fun `a per item price says each`() {
+        val settings = PriceGunSettings(basis = PriceBasis.EACH).withPrice(Currency.GOLD, 5)
+        assertEquals(
+            listOf("Value: 1000 Gold", "One gun for pricing", "", "Mode: Gold", "Price: 5 Gold each"),
+            plain(PriceGunLore.build(definition, settings)),
+        )
+    }
+
+    @Test
     fun `lock modes show no price`() {
         assertEquals(
             listOf("Value: 1000 Gold", "One gun for pricing", "", "Mode: Lock"),
