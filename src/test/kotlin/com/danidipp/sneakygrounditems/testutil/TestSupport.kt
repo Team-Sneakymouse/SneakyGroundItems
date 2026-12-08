@@ -92,6 +92,9 @@ internal class FakePersistentDataContainer : PersistentDataContainer {
     }
 }
 
+/** Every key with its value, to compare a container before and after. */
+internal fun PersistentDataContainer.snapshot(): Map<NamespacedKey, Any?> = keys.associateWith { get(it, PersistentDataType.STRING) }
+
 internal fun fakeItemDisplay(transformation: Transformation): ItemDisplay {
     val container = FakePersistentDataContainer()
     val location = Location(null, 0.0, 0.0, 0.0)

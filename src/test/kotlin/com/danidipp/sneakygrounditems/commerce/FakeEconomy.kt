@@ -23,7 +23,8 @@ import com.sneakyeconomy.api.money.Unit as CoinUnit
  * happens whole or not at all; an account other than the world and cash accounts stops at zero; a key moves money
  * once; a charge takes the accounts it names, then carried cash, then the worn character's wallet, and the bank only
  * when named; a refund gives each part back (cash as wallet money); paying goes to the worn character's wallet.
- * [refuseWith] makes every transfer refused with that answer. Everything completes at once. Not the economy: only what
+ * [refuseWith] makes every transfer refused with that answer. Everything completes at once, except what [holdLater]
+ * keeps on its way. Not the economy: only what
  * these tests need, and the rest throws.
  */
 internal class FakeEconomy : Books, Counter {
@@ -48,6 +49,11 @@ internal class FakeEconomy : Books, Counter {
     val cash = mutableMapOf<UUID, Long>()
     /** When set, every transfer is refused with this. */
     var refuseWith: Posted? = null
+    /** Every transfer sent through postLater, answered or not. */
+    val sentLater = mutableListOf<Transfer>()
+    /** When set, postLater keeps its transfers on their way until [release] or [crash]. */
+    var holdLater = false
+    private val onTheWay = mutableListOf<Pair<Transfer, CompletableFuture<Posted>>>()
 
     fun online(player: UUID, character: UUID) {
         wearing[player] = character
@@ -77,8 +83,24 @@ internal class FakeEconomy : Books, Counter {
     }
 
     override fun postLater(transfer: Transfer): CompletableFuture<Posted> {
-        transfer.key().orElse(null)?.let { key -> keyed[key]?.let { return CompletableFuture.completedFuture(Posted.Repeat(it)) } }
-        return CompletableFuture.completedFuture(apply(listOf(transfer)))
+        sentLater += transfer
+        if (holdLater) return CompletableFuture<Posted>().also { onTheWay += transfer to it }
+        return CompletableFuture.completedFuture(answerLater(transfer))
+    }
+
+    /** The transfers held by [holdLater] reach the books now and are answered. */
+    fun release() {
+        val arriving = onTheWay.toList()
+        onTheWay.clear()
+        for ((transfer, answer) in arriving) answer.complete(answerLater(transfer))
+    }
+
+    /** The server dies with the transfers held by [holdLater] on their way: they never reach the books or get answered. */
+    fun crash() = onTheWay.clear()
+
+    private fun answerLater(transfer: Transfer): Posted {
+        transfer.key().orElse(null)?.let { key -> keyed[key]?.let { return Posted.Repeat(it) } }
+        return apply(listOf(transfer))
     }
 
     private fun apply(transfers: List<Transfer>): Posted {
