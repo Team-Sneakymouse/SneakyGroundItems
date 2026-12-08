@@ -426,8 +426,8 @@ internal class GroundItemCommerceService(
     /**
      * Hands a sale item to the player. [payment] says whether they paid: a plot member picks up for free and the display
      * goes; a buyer's display becomes a payment display whose account already holds the price ([paidWith] is the
-     * charge's entry, absent for a price of zero). If the item cannot be handed over, the charge is refunded and the
-     * item stays for sale.
+     * charge's entry, absent for a price of zero). If nothing of the item could be put into the inventory, the charge
+     * is refunded and the item stays for sale. Once the buyer holds any of it the sale stands, whatever fails after.
      */
     private fun completeSalePickup(player: Player, display: ItemDisplay, price: Money, payment: Boolean, paidWith: Entry? = null) {
         val stack = display.itemStack.clone()
@@ -440,19 +440,30 @@ internal class GroundItemCommerceService(
             return
         }
 
-        try {
-            giveOrDrop(player, stack)
+        val leftovers = try {
+            inventoryService.giveCollectedItem(player, stack)
         } catch (failed: RuntimeException) {
             plugin.logger.log(Level.WARNING, "Could not hand ground item ${display.uniqueId} to ${player.name}; refunding the purchase", failed)
             refund(player, paidWith)
             return
         }
+        // The buyer holds the item from here on and the price is in the display's account: no refund, and the item
+        // must not stay for sale.
         try {
-            convertDisplayToPayment(display, stack, price)
+            for (item in leftovers) player.world.dropItemNaturally(player.location, item)
         } catch (failed: RuntimeException) {
-            // The buyer has the item and the price is in the display's account: the item must not stay for sale.
-            plugin.logger.log(Level.WARNING, "Could not turn sold ground item ${display.uniqueId} into a payment display; removing it, its money stays in ${money.account(display.uniqueId)}", failed)
+            plugin.logger.log(Level.SEVERE, "Could not drop what ${player.name} could not carry of ground item ${display.uniqueId}; those items are lost", failed)
+        }
+        try {
+            markSold(display, stack, price)
+        } catch (failed: RuntimeException) {
+            plugin.logger.log(Level.SEVERE, "Could not mark sold ground item ${display.uniqueId} as a payment display; removing it, its money stays in ${money.account(display.uniqueId)}", failed)
             displayService.removeDisplay(display)
+        }
+        try {
+            if (display.isValid) showAsPayment(display, price)
+        } catch (failed: RuntimeException) {
+            plugin.logger.log(Level.WARNING, "Sold ground item ${display.uniqueId} is a payment display but still looks like the item", failed)
         }
 
         auditService.logPickup(player, pickupLocation, stack)
@@ -493,14 +504,19 @@ internal class GroundItemCommerceService(
         }
     }
 
-    private fun convertDisplayToPayment(display: ItemDisplay, originalStack: ItemStack, price: Money) {
-        val largest = money.coin.units().firstOrNull { price.amount() >= it.value() } ?: money.coin.base()
-        display.setItemStack(paymentItem(CoinModels.forUnit(largest.id())))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
+    /** Records on the display that it was sold: from here on it is a payment display, whatever it looks like. */
+    private fun markSold(display: ItemDisplay, originalStack: ItemStack, price: Money) {
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setPrice(display, price.amount())
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))
         persistence.setSaleItemAmount(display, originalStack.amount)
+    }
+
+    /** Gives a payment display its coin look. */
+    private fun showAsPayment(display: ItemDisplay, price: Money) {
+        val largest = money.coin.units().firstOrNull { price.amount() >= it.value() } ?: money.coin.base()
+        display.setItemStack(paymentItem(CoinModels.forUnit(largest.id())))
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
         displayService.ensureDisplayFace(display)
     }
 
