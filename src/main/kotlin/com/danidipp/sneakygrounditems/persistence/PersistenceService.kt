@@ -85,7 +85,10 @@ internal class PersistenceService(plugin: Plugin) {
         entity.persistentDataContainer.set(stateKey, PersistentDataType.STRING, state.id)
     }
 
-    /** The base amount when one is stored, else the count of a unit written before the economy; null when neither reads. */
+    /**
+     * The base amount when one is stored, else the count of a unit written before the economy; null when neither reads.
+     * Reading never writes: an old price stays in its old keys.
+     */
     fun getStoredPrice(entity: PersistentDataHolder): StoredPrice? {
         val data = entity.persistentDataContainer
         data.get(amountKey, PersistentDataType.STRING)?.let { raw ->
@@ -96,7 +99,11 @@ internal class PersistenceService(plugin: Plugin) {
         return StoredPrice.Legacy(unit, count)
     }
 
-    /** Writes [price] in its own shape and removes the other one. A new price is always [StoredPrice.Base]. */
+    /**
+     * Writes [price] in its own shape and removes the other one. A new price is always [StoredPrice.Base], and is only
+     * written when a player changes the display (sells, re-prices, buys): nothing rewrites a price from before the
+     * economy for its own sake. The old keys go with it so the old plugin never reads a price the economy now holds.
+     */
     fun setStoredPrice(entity: PersistentDataHolder, price: StoredPrice?) {
         val data = entity.persistentDataContainer
         when (price) {

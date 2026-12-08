@@ -6,6 +6,7 @@ import com.danidipp.sneakygrounditems.model.SaleSnapshot
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataHolder
 import com.danidipp.sneakygrounditems.testutil.fakeItemDisplay
+import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import org.bukkit.NamespacedKey
 import org.bukkit.block.BlockFace
@@ -48,7 +49,9 @@ class PersistenceServiceTest {
         data.set(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), PersistentDataType.STRING, "silver")
         data.set(NamespacedKey("sneakygrounditemstest", "ground_item_price"), PersistentDataType.STRING, "42")
 
+        val before = data.snapshot()
         assertEquals(StoredPrice.Legacy("silver", 42), persistence.getStoredPrice(holder))
+        assertEquals(before, data.snapshot(), "reading an old price does not write")
 
         persistence.setPrice(holder, 2_100)
         assertEquals(StoredPrice.Base(2_100), persistence.getStoredPrice(holder))
