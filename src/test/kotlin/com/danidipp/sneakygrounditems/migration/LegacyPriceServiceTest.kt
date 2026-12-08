@@ -6,8 +6,10 @@ import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
+import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import com.sneakyeconomy.api.Account
+import com.sneakyeconomy.api.Posted
 import org.bukkit.Location
 import org.bukkit.entity.ItemDisplay
 import org.mockito.Mockito.doReturn
@@ -18,6 +20,8 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class LegacyPriceServiceTest {
     private val persistence = PersistenceService(testPlugin())
@@ -34,50 +38,99 @@ class LegacyPriceServiceTest {
     }
     private val service = LegacyPriceService(logger, persistence, money)
 
-    @Test fun anOldPaymentDisplayMovesItsMoneyInOnceHoweverOftenItIsSeen() {
+    /** A new instance on the same books is what a restart is: it remembers nothing of the last server run. */
+    private fun restarted() = LegacyPriceService(logger, persistence, money)
+
+    @Test fun anOldPaymentDisplayMovesItsMoneyOnceInARunAndAfterARestartAndKeepsItsOldKeys() {
         val display = display(UUID(0, 1), GroundItemState.PAYMENT, StoredPrice.Legacy("gold", 4))
+        val before = display.persistentDataContainer.snapshot()
 
         service.seen(listOf(display))
+        assertEquals(before, display.persistentDataContainer.snapshot())
         service.seen(listOf(display))
         service.seen(display)
+        assertEquals(before, display.persistentDataContainer.snapshot())
+        assertEquals(1, economy.sentLater.size, "a display answered in this run is not sent again")
+        assertFalse(service.isMoving(display))
 
+        val next = restarted()
+        assertTrue(next.isMoving(display), "a new run has not heard the answer yet")
+        next.seen(display)
+
+        assertEquals(before, display.persistentDataContainer.snapshot())
+        assertEquals(2, economy.sentLater.size)
+        assertFalse(next.isMoving(display))
         assertEquals(10_000, economy.get(money.account(display.uniqueId)))
         assertEquals(-10_000, economy.get(Account.world(GroundItemMoney.MIGRATION)))
         assertEquals(1, economy.journal.size)
         assertEquals("${GroundItemMoney.MIGRATION}:${display.uniqueId}", economy.journal.single().key().orElseThrow())
-        assertEquals(StoredPrice.Base(10_000), persistence.getStoredPrice(display))
     }
 
-    @Test fun aDisplayWhoseMarkWasLostIsMarkedAgainWithoutMovingMoneyTwice() {
+    @Test fun aCrashBeforeTheTransferReachedTheBooksMovesItOnceOnTheNextSighting() {
         val display = display(UUID(0, 2), GroundItemState.PAYMENT, StoredPrice.Legacy("penny", 30))
+        val before = display.persistentDataContainer.snapshot()
+        economy.holdLater = true
         service.seen(display)
-        persistence.setStoredPrice(display, StoredPrice.Legacy("penny", 30)) // the chunk was saved before the mark
+        service.seen(display)
+        assertTrue(service.isMoving(display))
+        assertEquals(1, economy.sentLater.size, "a display whose transfer is on its way is not sent again")
+        economy.crash()
+        economy.holdLater = false
 
-        service.seen(display)
+        val next = restarted()
+        next.seen(display)
 
         assertEquals(30, economy.get(money.account(display.uniqueId)))
         assertEquals(1, economy.journal.size)
-        assertEquals(StoredPrice.Base(30), persistence.getStoredPrice(display))
+        assertFalse(next.isMoving(display))
+        assertEquals(before, display.persistentDataContainer.snapshot())
     }
 
-    @Test fun salesAndNewPaymentsMoveNothing() {
-        service.seen(listOf(
-            display(UUID(0, 3), GroundItemState.SALE, StoredPrice.Legacy("gold", 4)),
-            display(UUID(0, 4), GroundItemState.PAYMENT, StoredPrice.Base(500)),
-        ))
+    @Test fun aRefusalMovesNothingAndTheNextSightingMovesIt() {
+        val display = display(UUID(0, 6), GroundItemState.PAYMENT, StoredPrice.Legacy("silver", 3))
+        val before = display.persistentDataContainer.snapshot()
+        economy.refuseWith = Posted.Away(money.account(display.uniqueId))
 
-        assertEquals(0, economy.journal.size)
+        service.seen(display)
+
+        assertEquals(0, economy.get(money.account(display.uniqueId)))
+        assertTrue(service.isMoving(display))
+        assertEquals(1, warnings.size)
+
+        economy.refuseWith = null
+        service.seen(display)
+
+        assertEquals(150, economy.get(money.account(display.uniqueId)))
+        assertEquals(1, economy.journal.size)
+        assertFalse(service.isMoving(display))
+        assertEquals(before, display.persistentDataContainer.snapshot())
+    }
+
+    @Test fun salesAndNewPaymentsMoveNothingAndAreNotWritten() {
+        val sale = display(UUID(0, 3), GroundItemState.SALE, StoredPrice.Legacy("gold", 4))
+        val payment = display(UUID(0, 4), GroundItemState.PAYMENT, StoredPrice.Base(500))
+        val before = listOf(sale, payment).map { it.persistentDataContainer.snapshot() }
+
+        service.seen(listOf(sale, payment))
+
+        assertEquals(0, economy.sentLater.size)
+        assertEquals(before, listOf(sale, payment).map { it.persistentDataContainer.snapshot() })
+        assertFalse(service.isMoving(sale))
+        assertFalse(service.isMoving(payment))
     }
 
     @Test fun anItemPricedInDiamondStaysAsItIsAndIsLoggedOnce() {
-        val display = display(UUID(0, 5), GroundItemState.PAYMENT, StoredPrice.Legacy("diamond", 2))
+        val payment = display(UUID(0, 5), GroundItemState.PAYMENT, StoredPrice.Legacy("diamond", 2))
+        val sale = display(UUID(0, 7), GroundItemState.SALE, StoredPrice.Legacy("mythril", 1))
+        val before = listOf(payment, sale).map { it.persistentDataContainer.snapshot() }
 
-        service.seen(listOf(display))
-        service.seen(display)
+        service.seen(listOf(payment, sale))
+        service.seen(payment)
+        service.seen(sale)
 
-        assertEquals(0, economy.journal.size)
-        assertEquals(StoredPrice.Legacy("diamond", 2), persistence.getStoredPrice(display))
-        assertEquals(1, warnings.size)
+        assertEquals(0, economy.sentLater.size)
+        assertEquals(before, listOf(payment, sale).map { it.persistentDataContainer.snapshot() })
+        assertEquals(2, warnings.size)
     }
 
     private fun display(id: UUID, state: GroundItemState, price: StoredPrice): ItemDisplay {

@@ -4,18 +4,21 @@ import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
+import com.sneakyeconomy.api.Posted
 import org.bukkit.entity.Entity
 import org.bukkit.entity.ItemDisplay
 import java.util.UUID
 import java.util.logging.Logger
 
 /**
- * Ground items priced before the economy, as they are seen (chunk load, click).
+ * Ground items priced before the economy, as they are seen (chunk load, click). Nothing here writes to a display, so
+ * the old plugin finds every display from before the cutover as it left it.
  *
  * - A payment display priced in penny, silver or gold holds money that is in no account. Its amount moves into its
- *   account once, by a transfer keyed with the display's UUID from `world/sneakygrounditems:migration`; when the economy
- *   has it, the display's price is rewritten as a base amount, which marks it as moved. Seeing it again before then
- *   sends the same transfer again, which moves nothing.
+ *   account by a transfer keyed with the display's UUID from `world/sneakygrounditems:migration`, sent on every sighting
+ *   while the display keeps its old price: the economy answers `Done` once and `Repeat` after that, in this server run
+ *   or any later one. Whether it moved is that answer, remembered for this server run only; the display keeps its old
+ *   keys until a plot member collects it.
  * - A sale, payment or stolen item priced in diamond or mythril stays as it is. The economy does not know those units,
  *   so it cannot be bought or collected; it is logged once per server run.
  */
@@ -24,7 +27,10 @@ internal class LegacyPriceService(
     private val persistence: PersistenceService,
     private val money: GroundItemMoney,
 ) {
+    /** Displays whose transfer was sent and not answered yet. */
     private val moving = mutableSetOf<UUID>()
+    /** Displays whose money the economy holds: answered `Done` or `Repeat` in this server run (or nothing to move). */
+    private val answered = mutableSetOf<UUID>()
     private val logged = mutableSetOf<UUID>()
 
     fun seen(entities: Collection<Entity>) {
@@ -49,33 +55,36 @@ internal class LegacyPriceService(
             return
         }
         if (state != GroundItemState.PAYMENT || !money.ready) return
+        val uuid = display.uniqueId
+        if (uuid in answered || uuid in moving) return
         if (!amount.isPositive) {
-            persistence.setStoredPrice(display, StoredPrice.Base(0))
+            answered += uuid
             return
         }
-        val uuid = display.uniqueId
-        if (!moving.add(uuid)) return
+        moving += uuid
         val sent = try {
             money.moveIn(uuid, amount)
         } catch (thrown: RuntimeException) {
-            moving.remove(uuid)
+            moving -= uuid
             logger.warning("Could not move the ${stored.count} ${stored.unit} of payment display $uuid into the economy ($thrown)")
             return
         }
         sent.whenComplete { posted, error ->
-            moving.remove(uuid)
-            if (posted != null && posted.ok()) {
-                // A display whose chunk unloaded meanwhile is marked when it is seen again: the transfer then repeats.
-                if (display.isValid && persistence.getStoredPrice(display) == stored) {
-                    persistence.setStoredPrice(display, StoredPrice.Base(amount.amount()))
-                }
+            moving -= uuid
+            if (posted is Posted.Done || posted is Posted.Repeat) {
+                answered += uuid
             } else {
                 logger.warning("Could not move the ${stored.count} ${stored.unit} of payment display $uuid into the economy (${error ?: posted}); it is tried again when the display is seen again.")
             }
         }
     }
 
-    /** Whether the display's money is still on its way into its account (or has not set out yet). */
+    /**
+     * Whether the display is a payment from before the economy whose money the economy has not confirmed in this server
+     * run: on its way, refused, or not sent yet. Collecting waits for it.
+     */
     fun isMoving(display: ItemDisplay): Boolean =
-        display.uniqueId in moving || persistence.getStoredPrice(display) is StoredPrice.Legacy
+        persistence.getGroundItemState(display) == GroundItemState.PAYMENT &&
+            persistence.getStoredPrice(display) is StoredPrice.Legacy &&
+            display.uniqueId !in answered
 }

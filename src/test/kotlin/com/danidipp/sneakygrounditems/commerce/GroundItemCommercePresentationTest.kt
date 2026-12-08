@@ -12,6 +12,7 @@ import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
+import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import com.sneakyeconomy.api.Account
 import com.sneakyeconomy.api.Posted
@@ -161,19 +162,56 @@ class GroundItemCommercePresentationTest {
         verify(f.collector).sendMessage(GroundItemMoney.refusal(Posted.Away(f.collectorWallet)))
     }
 
-    @Test fun aPaymentDisplayFromBeforeTheEconomyMovesItsMoneyInOnTheFirstClickAndIsCollectedOnTheNext() {
+    @Test fun aPaymentDisplayFromBeforeTheEconomyCannotBeCollectedWhileItsMoneyIsOnItsWayAndPaysItOutAfterwards() {
         val f = Fixture()
         f.persistence.setGroundItemState(f.display, GroundItemState.PAYMENT)
         f.persistence.setStoredPrice(f.display, StoredPrice.Legacy("silver", 30))
+        val before = f.display.persistentDataContainer.snapshot()
+        f.economy.holdLater = true
 
         f.commerce.redeemPaymentDisplay(f.collector, f.display)
-        assertEquals(1_500, f.economy.get(f.money.account(f.id)))
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(1, f.economy.sentLater.size)
+        assertEquals(0, f.economy.get(f.money.account(f.id)))
         assertEquals(0, f.economy.get(f.collectorWallet))
+        verify(f.collector, times(2)).sendMessage("This payment is still being counted; try again in a moment")
         verify(f.display, never()).remove()
+
+        f.economy.release()
+        assertEquals(1_500, f.economy.get(f.money.account(f.id)))
+        assertEquals(before, f.display.persistentDataContainer.snapshot(), "the move-in does not rewrite the display")
 
         f.commerce.redeemPaymentDisplay(f.collector, f.display)
         assertEquals(1_500, f.economy.get(f.collectorWallet))
+        assertEquals(0, f.economy.get(f.money.account(f.id)))
         verify(f.display).remove()
+    }
+
+    @Test fun anOldSaleDisplayThatIsNotBoughtKeepsItsOldPriceAsItWas() {
+        val f = Fixture()
+        f.persistence.setStoredPrice(f.display, StoredPrice.Legacy("gold", 10))
+        val before = f.display.persistentDataContainer.snapshot()
+        f.economy.set(f.buyerWallet, 100)
+
+        f.buy()
+
+        assertTrue(f.economy.sentLater.isEmpty())
+        assertEquals(before, f.display.persistentDataContainer.snapshot())
+        verify(f.player).sendMessage(Component.text("You need 9 Gold, 48 Silver more to buy this", net.kyori.adventure.text.format.NamedTextColor.RED))
+    }
+
+    @Test fun anOldSaleDisplayThatIsBoughtBecomesAPaymentDisplayOfTheNewShape() {
+        val f = Fixture()
+        f.persistence.setStoredPrice(f.display, StoredPrice.Legacy("gold", 10))
+        f.economy.set(f.buyerWallet, 30_000)
+
+        f.buy()
+
+        assertEquals(25_000, f.economy.get(f.money.account(f.id)))
+        assertEquals(StoredPrice.Base(25_000), f.persistence.getStoredPrice(f.display))
+        assertFalse(f.display.persistentDataContainer.keys.any { it.key == "ground_item_currency" || it.key == "ground_item_price" })
+        assertTrue(f.economy.sentLater.isEmpty())
     }
 
     @Test fun aSaleInDiamondStaysInTheWorldAndCannotBeBought() {
