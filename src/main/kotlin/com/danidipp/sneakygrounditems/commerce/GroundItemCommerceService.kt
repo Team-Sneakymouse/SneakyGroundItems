@@ -516,9 +516,10 @@ internal class GroundItemCommerceService(
      * if it were from before the economy.
      */
     private fun markSold(display: ItemDisplay, originalStack: ItemStack, price: StoredPrice.Coins) {
+        // the mark first: a payment display must never exist without it, or its price would be moved in a second time
+        persistence.setPaidIntoEconomy(display, true)
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
-        persistence.setPaidIntoEconomy(display, true)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))
         persistence.setSaleItemAmount(display, originalStack.amount)
     }
