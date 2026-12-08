@@ -1,6 +1,7 @@
 package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.commerce.PriceFormat
+import com.danidipp.sneakygrounditems.config.Constants
 import io.papermc.paper.dialog.Dialog
 import io.papermc.paper.registry.data.dialog.ActionButton
 import io.papermc.paper.registry.data.dialog.DialogBase
@@ -33,9 +34,9 @@ internal object PriceGunDialog {
     /**
      * Reads a price the way players write one: `1500`, `1,500`, `1.500`, `1 500`, `1.5k`, `1,3m`, `2 million`,
      * `500 gold`. Without a suffix, a lone `.` or `,` before exactly three digits separates thousands; anything else
-     * is a decimal point, and the price must come out whole. Capped at [max]; null when it can't be read.
+     * is a decimal point, and the price must come out whole. Capped at the sell limit; null when it can't be read.
      */
-    fun parsePrice(raw: String, max: Int = Int.MAX_VALUE): Int? {
+    fun parsePrice(raw: String): Int? {
         val match = PRICE.matchEntire(raw.trim()) ?: return null
         val (number, suffix, word) = match.destructured
         if (word.isNotEmpty() && word.lowercase() !in CURRENCY_WORDS) return null
@@ -43,7 +44,7 @@ internal object PriceGunDialog {
         val value = parseNumber(number.filterNot { it == ' ' || it == '\'' || it == '_' }, decimalLikely = suffix.isNotEmpty())
             ?.multiply(BigDecimal.valueOf(multiplier)) ?: return null
         if (value.stripTrailingZeros().scale() > 0) return null
-        return value.min(BigDecimal.valueOf(max.toLong())).toInt()
+        return value.min(BigDecimal.valueOf(Constants.MAX_SELL_PRICE.toLong())).toInt()
     }
 
     /** [number] holds digits, `.` and `,`. Which of those is the decimal point is worked out from their positions. */
@@ -87,7 +88,7 @@ internal object PriceGunDialog {
             DialogAction.customClick({ response, audience ->
                 val who = audience as? Player ?: return@customClick
                 val chosen = response.getText(BASIS_INPUT)?.let(PriceBasis::fromId) ?: selected
-                val price = parsePrice(response.getText("price").orEmpty(), PriceGunSettings.maxCount(unit))
+                val price = parsePrice(response.getText("price").orEmpty())
                 if (price == null || price < PriceGunSettings.MIN_PRICE) {
                     show(who, gunSlot, mode, unit, back, Component.text("Type a price of at least 1, like 1500, 1.5k or 2m.", NamedTextColor.RED), chosen)
                     return@customClick

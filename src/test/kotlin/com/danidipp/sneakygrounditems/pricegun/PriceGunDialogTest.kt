@@ -44,10 +44,10 @@ class PriceGunDialogTest {
     }
 
     @Test
-    fun `caps at the most the unit may be priced at`() {
-        assertEquals(10_000_000, PriceGunDialog.parsePrice("9999999999999", max = 10_000_000))
-        assertEquals(10_000_000, PriceGunDialog.parsePrice("3b", max = 10_000_000))
-        assertEquals(10_000_000, PriceGunDialog.parsePrice("999999999999999999999999k", max = 10_000_000))
+    fun `caps at the sell limit`() {
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("9999999999999"))
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("3b"))
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("999999999999999999999999k"))
     }
 
     @Test

@@ -23,11 +23,14 @@ internal data class PriceGunSettings(
 ) {
     fun price(unitId: String): Int = prices[unitId] ?: DEFAULT_PRICE
 
-    /** What a shot charges for a stack of [amount], in base units: the price, times [amount] when it is per item. */
-    fun saleTotal(unit: CoinUnit, amount: Int): Long {
-        val stack = price(unit.id()).toLong() * unit.value()
+    /** What a shot charges for a stack of [amount], as a count of [unitId]: the price, times [amount] when it is per item. */
+    fun saleCount(unitId: String, amount: Int): Long {
+        val stack = price(unitId).toLong()
         return if (basis == PriceBasis.EACH) stack * amount.coerceAtLeast(1) else stack
     }
+
+    /** What a shot charges for a stack of [amount], in base units: [saleCount] of [unit]. */
+    fun saleTotal(unit: CoinUnit, amount: Int): Long = saleCount(unit.id(), amount) * unit.value()
 
     /** The price as the gun shows it: `5 Gold`, or `5 Gold each` when it is per item. Empty for a lock mode. */
     fun priceText(mode: PriceGunMode): String {
@@ -49,13 +52,13 @@ internal data class PriceGunSettings(
         val count = amount.coerceAtLeast(1)
         val each = basis == PriceBasis.EACH && total % count == 0L
         val price = if (each) total / count else total
-        val unit = units.firstOrNull { price % it.value() == 0L && price / it.value() in MIN_PRICE..maxCount(it) } ?: return null
+        val unit = units.firstOrNull { price % it.value() == 0L && price / it.value() in MIN_PRICE..Constants.MAX_SELL_PRICE } ?: return null
         val mode = PriceGunMode.forUnit(unit.id()) ?: return null
         val copied = withMode(mode).withPrice(unit, price / unit.value())
         return if (each) copied else copied.withBasis(PriceBasis.STACK)
     }
 
-    fun withPrice(unit: CoinUnit, count: Long) = copy(prices = prices + (unit.id() to clampPrice(unit, count)))
+    fun withPrice(unit: CoinUnit, count: Long) = copy(prices = prices + (unit.id() to clampPrice(count)))
 
     /** Writes these settings onto [gun]; returns false when the stack can't hold data. */
     fun writeTo(gun: ItemStack): Boolean = gun.editPersistentDataContainer { pdc ->
@@ -72,14 +75,11 @@ internal data class PriceGunSettings(
 
         fun priceKey(unitId: String) = NamespacedKey("sneakygrounditems", "pricegun_price_$unitId")
 
-        /** The most of [unit] a gun can price a stack at: the sell limit, and what the gun's whole-number field holds. */
-        fun maxCount(unit: CoinUnit): Int = (Constants.MAX_SELL_PRICE / unit.value()).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-
         fun of(gun: ItemStack): PriceGunSettings {
             val pdc = gun.persistentDataContainer
             val mode = pdc.get(MODE_KEY, PersistentDataType.STRING)?.let(PriceGunMode::fromId) ?: PriceGunMode.GOLD
             val prices = PriceGunMode.entries.mapNotNull { it.unit }.mapNotNull { unit ->
-                pdc.get(priceKey(unit), PersistentDataType.INTEGER)?.let { unit to it.coerceAtLeast(MIN_PRICE) }
+                pdc.get(priceKey(unit), PersistentDataType.INTEGER)?.let { unit to clampPrice(it.toLong()) }
             }.toMap()
             val basis = pdc.get(BASIS_KEY, PersistentDataType.STRING)?.let(PriceBasis::fromId) ?: PriceBasis.STACK
             return PriceGunSettings(mode, prices, basis)
@@ -120,7 +120,7 @@ internal data class PriceGunSettings(
             gun.lore(PriceGunLore.build(definitionLore, settings))
         }
 
-        /** Sale prices start at 1 of a unit and stop at the sell limit. */
-        fun clampPrice(unit: CoinUnit, count: Long): Int = count.coerceIn(MIN_PRICE.toLong(), maxCount(unit).toLong()).toInt()
+        /** Sale prices start at 1 of a unit and stop at the sell limit of that unit. */
+        fun clampPrice(count: Long): Int = count.coerceIn(MIN_PRICE.toLong(), Constants.MAX_SELL_PRICE.toLong()).toInt()
     }
 }

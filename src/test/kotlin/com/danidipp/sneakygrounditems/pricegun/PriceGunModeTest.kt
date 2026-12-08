@@ -31,10 +31,12 @@ class PriceGunModeTest {
     }
 
     @Test
-    fun `the sell limit allows ten million gold and the same amount in smaller units`() {
-        assertEquals(10_000_000, PriceGunSettings.maxCount(gold))
-        assertEquals(500_000_000, PriceGunSettings.maxCount(silver))
-        assertEquals(Int.MAX_VALUE, PriceGunSettings.maxCount(penny))
+    fun `the sell limit is ten million of the unit the price is set in`() {
+        val settings = PriceGunSettings()
+            .withPrice(gold, 10_000_001)
+            .withPrice(silver, 500_000_000)
+            .withPrice(penny, Long.MAX_VALUE)
+        for (unit in units) assertEquals(10_000_000, settings.price(unit.id()))
     }
 
     @Test
@@ -70,6 +72,7 @@ class PriceGunModeTest {
     @Test
     fun `a per item total can exceed the sell limit so the shot can refuse it`() {
         val settings = PriceGunSettings(basis = PriceBasis.EACH).withPrice(gold, 900_000)
+        assertEquals(14_400_000L, settings.saleCount("gold", 16))
         assertEquals(36_000_000_000L, settings.saleTotal(gold, 16))
     }
 

@@ -100,15 +100,15 @@ internal class PriceGunService(
 
             else -> {
                 val amount = display.itemStack.amount
-                val total = settings.saleTotal(unit, amount)
-                if (total > Constants.MAX_SELL_PRICE) {
+                // The limit is a count of the unit the price is set in, as when a price was a count of one currency.
+                if (settings.saleCount(unit.id(), amount) > Constants.MAX_SELL_PRICE) {
                     PriceGunEffects.Impact.FIZZLE to Component.text(
                         "$amount × ${settings.priceText(mode).removeSuffix(" each")} is over the " +
-                            "${PriceFormat.money(money.coin.amount(Constants.MAX_SELL_PRICE))} limit",
+                            "${PriceFormat.format(Constants.MAX_SELL_PRICE)} limit",
                         NamedTextColor.RED,
                     )
                 } else {
-                    val result = commerceService.sellGroundItem(player, display, money.coin.amount(total))
+                    val result = commerceService.sellGroundItem(player, display, money.coin.amount(settings.saleTotal(unit, amount)))
                     (if (result.success) PriceGunEffects.Impact.HIT else PriceGunEffects.Impact.FIZZLE) to result.message
                 }
             }

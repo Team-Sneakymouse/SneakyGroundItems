@@ -54,10 +54,6 @@ internal class GroundItemCommerceService(
     private val paymentItem: (NamespacedKey) -> ItemStack = PaperDisplayLook::stackWithModel,
 ) {
     fun sellGroundItem(player: Player, display: ItemDisplay, price: Money): GroundItemCommandResult {
-        if (price.amount() > Constants.MAX_SELL_PRICE) {
-            return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${PriceFormat.money(money.coin.amount(Constants.MAX_SELL_PRICE))}"))
-        }
-
         if (metadataService.isExpired(display.itemStack)) {
             displayService.removeDisplay(display)
             return GroundItemCommandResult(false, Component.text("That ground item has expired"))
