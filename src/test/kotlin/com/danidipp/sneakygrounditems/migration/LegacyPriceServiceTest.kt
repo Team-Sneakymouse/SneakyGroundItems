@@ -42,7 +42,7 @@ class LegacyPriceServiceTest {
     private fun restarted() = LegacyPriceService(logger, persistence, money)
 
     @Test fun anOldPaymentDisplayMovesItsMoneyOnceInARunAndAfterARestartAndKeepsItsOldKeys() {
-        val display = display(UUID(0, 1), GroundItemState.PAYMENT, StoredPrice.Legacy("gold", 4))
+        val display = display(UUID(0, 1), GroundItemState.PAYMENT, StoredPrice.Coins("gold", 4))
         val before = display.persistentDataContainer.snapshot()
 
         service.seen(listOf(display))
@@ -67,7 +67,7 @@ class LegacyPriceServiceTest {
     }
 
     @Test fun aCrashBeforeTheTransferReachedTheBooksMovesItOnceOnTheNextSighting() {
-        val display = display(UUID(0, 2), GroundItemState.PAYMENT, StoredPrice.Legacy("penny", 30))
+        val display = display(UUID(0, 2), GroundItemState.PAYMENT, StoredPrice.Coins("penny", 30))
         val before = display.persistentDataContainer.snapshot()
         economy.holdLater = true
         service.seen(display)
@@ -87,7 +87,7 @@ class LegacyPriceServiceTest {
     }
 
     @Test fun aRefusalMovesNothingAndTheNextSightingMovesIt() {
-        val display = display(UUID(0, 6), GroundItemState.PAYMENT, StoredPrice.Legacy("silver", 3))
+        val display = display(UUID(0, 6), GroundItemState.PAYMENT, StoredPrice.Coins("silver", 3))
         val before = display.persistentDataContainer.snapshot()
         economy.refuseWith = Posted.Away(money.account(display.uniqueId))
 
@@ -107,21 +107,23 @@ class LegacyPriceServiceTest {
     }
 
     @Test fun salesAndNewPaymentsMoveNothingAndAreNotWritten() {
-        val sale = display(UUID(0, 3), GroundItemState.SALE, StoredPrice.Legacy("gold", 4))
-        val payment = display(UUID(0, 4), GroundItemState.PAYMENT, StoredPrice.Base(500))
-        val before = listOf(sale, payment).map { it.persistentDataContainer.snapshot() }
+        val sale = display(UUID(0, 3), GroundItemState.SALE, StoredPrice.Coins("gold", 4))
+        val payment = display(UUID(0, 4), GroundItemState.PAYMENT, StoredPrice.Coins("gold", 4))
+        persistence.setPaidIntoEconomy(payment, true)
+        val testBuildPayment = display(UUID(0, 8), GroundItemState.PAYMENT, StoredPrice.Base(500))
+        val displays = listOf(sale, payment, testBuildPayment)
+        val before = displays.map { it.persistentDataContainer.snapshot() }
 
-        service.seen(listOf(sale, payment))
+        service.seen(displays)
 
-        assertEquals(0, economy.sentLater.size)
-        assertEquals(before, listOf(sale, payment).map { it.persistentDataContainer.snapshot() })
-        assertFalse(service.isMoving(sale))
-        assertFalse(service.isMoving(payment))
+        assertEquals(0, economy.sentLater.size, "a payment its buyer paid into the economy has the same price keys as an old one but nothing to move in")
+        assertEquals(before, displays.map { it.persistentDataContainer.snapshot() })
+        for (display in displays) assertFalse(service.isMoving(display))
     }
 
     @Test fun anItemPricedInDiamondStaysAsItIsAndIsLoggedOnce() {
-        val payment = display(UUID(0, 5), GroundItemState.PAYMENT, StoredPrice.Legacy("diamond", 2))
-        val sale = display(UUID(0, 7), GroundItemState.SALE, StoredPrice.Legacy("mythril", 1))
+        val payment = display(UUID(0, 5), GroundItemState.PAYMENT, StoredPrice.Coins("diamond", 2))
+        val sale = display(UUID(0, 7), GroundItemState.SALE, StoredPrice.Coins("mythril", 1))
         val before = listOf(payment, sale).map { it.persistentDataContainer.snapshot() }
 
         service.seen(listOf(payment, sale))

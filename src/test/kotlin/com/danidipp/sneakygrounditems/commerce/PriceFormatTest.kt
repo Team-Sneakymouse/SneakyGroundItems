@@ -33,12 +33,17 @@ class PriceFormatTest {
         assertEquals("0 Pennies", PriceFormat.money(coin.zero()))
     }
 
-    @Test fun eachPriceUsesTheLargestUnitItReachesAndRoundsToOneDecimal() {
-        assertEquals("3.3 Gold", PriceFormat.each(coin.of(10, "gold"), 3))
-        assertEquals("500k Gold", PriceFormat.each(coin.of(1_000_000, "gold"), 2))
-        assertEquals("1,234.5 Gold", PriceFormat.each(coin.of(2_469, "gold"), 2))
-        assertEquals("1 Silver", PriceFormat.each(coin.amount(100), 2))
-        assertEquals("37.5 Pennies", PriceFormat.each(coin.amount(75), 2))
-        assertEquals("0.3 Pennies", PriceFormat.each(coin.amount(1), 3))
+    @Test fun aPriceReadsInTheCoinItWasSetIn() {
+        assertEquals("100 Penny", PriceFormat.coins("penny", 100))
+        assertEquals("50 Silver", PriceFormat.coins("silver", 50))
+        assertEquals("1.5m Gold", PriceFormat.coins("gold", 1_500_000))
+        assertEquals("5 Diamond", PriceFormat.coins("diamond", 5))
+    }
+
+    @Test fun eachPriceIsACountOfTheSameCoinRoundedToOneDecimal() {
+        assertEquals("3.3", PriceFormat.formatEach(10, 3))
+        assertEquals("500k", PriceFormat.formatEach(1_000_000, 2))
+        assertEquals("1,234.5", PriceFormat.formatEach(2_469, 2))
+        assertEquals("0.3", PriceFormat.formatEach(1, 3))
     }
 }

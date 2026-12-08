@@ -2,7 +2,6 @@ package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.commerce.PriceFormat
-import com.sneakyeconomy.api.money.Unit as CoinUnit
 import com.sneakyitems.api.SneakyItemsAPI
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Player
@@ -11,8 +10,8 @@ import org.bukkit.persistence.PersistentDataType
 
 /**
  * A Price Gun's mode, a price for each unit it types prices in (a count of gold, silver or pennies), and whether that
- * price is for the whole stack or each item ([basis]). A unit is only how a price is typed: a shot sells for the price
- * in base units of the economy's coin. Stored on the gun itself (per-copy PDC, kept by SneakyItems rebuilds), so handing
+ * price is for the whole stack or each item ([basis]). A shot sells for a count of the mode's unit, which the sale keeps
+ * as it is. Stored on the gun itself (per-copy PDC, kept by SneakyItems rebuilds), so handing
  * a gun to someone hands over its settings. A gun without them uses the defaults.
  */
 internal data class PriceGunSettings(
@@ -29,9 +28,6 @@ internal data class PriceGunSettings(
         return if (basis == PriceBasis.EACH) stack * amount.coerceAtLeast(1) else stack
     }
 
-    /** What a shot charges for a stack of [amount], in base units: [saleCount] of [unit]. */
-    fun saleTotal(unit: CoinUnit, amount: Int): Long = saleCount(unit.id(), amount) * unit.value()
-
     /** The price as the gun shows it: `5 Gold`, or `5 Gold each` when it is per item. Empty for a lock mode. */
     fun priceText(mode: PriceGunMode): String {
         val unit = mode.unit ?: return ""
@@ -43,22 +39,17 @@ internal data class PriceGunSettings(
     fun withBasis(basis: PriceBasis) = copy(basis = basis)
 
     /**
-     * Takes the price of a sale of [amount] items for [total] base units, in the largest of [units] (the gun's units,
-     * largest first) that it is a whole number of, and selects that unit's mode. A per-item gun takes the price of one
-     * item when the total divides evenly; otherwise it takes the total and switches to per stack, so a shot reproduces
-     * it exactly. Null when no unit fits.
+     * Takes the price of a sale of [amount] items for [total] of [unitId], in that same unit. A per-item gun takes the
+     * price of one item when the total divides evenly; otherwise it takes the total and switches to per stack, so a shot
+     * reproduces it exactly.
      */
-    fun copySale(units: List<CoinUnit>, total: Long, amount: Int): PriceGunSettings? {
+    fun copySale(unitId: String, total: Long, amount: Int): PriceGunSettings {
         val count = amount.coerceAtLeast(1)
-        val each = basis == PriceBasis.EACH && total % count == 0L
-        val price = if (each) total / count else total
-        val unit = units.firstOrNull { price % it.value() == 0L && price / it.value() in MIN_PRICE..Constants.MAX_SELL_PRICE } ?: return null
-        val mode = PriceGunMode.forUnit(unit.id()) ?: return null
-        val copied = withMode(mode).withPrice(unit, price / unit.value())
-        return if (each) copied else copied.withBasis(PriceBasis.STACK)
+        return if (basis == PriceBasis.EACH && total % count == 0L) withPrice(unitId, total / count)
+        else withBasis(PriceBasis.STACK).withPrice(unitId, total)
     }
 
-    fun withPrice(unit: CoinUnit, count: Long) = copy(prices = prices + (unit.id() to clampPrice(count)))
+    fun withPrice(unitId: String, count: Long) = copy(prices = prices + (unitId to clampPrice(count)))
 
     /** Writes these settings onto [gun]; returns false when the stack can't hold data. */
     fun writeTo(gun: ItemStack): Boolean = gun.editPersistentDataContainer { pdc ->

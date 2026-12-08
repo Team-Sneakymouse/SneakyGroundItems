@@ -42,7 +42,7 @@ class GroundItemTheftPresentationTest {
         }
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         // A sale stolen before the economy comes back with its price as it was written; reading converts it.
-        assertEquals(StoredPrice.Legacy("gold", 10), f.persistence.getStoredPrice(f.display))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
         assertNull(f.persistence.getSaleSnapshot(f.display))
         verify(f.display, times(1)).setItemStack(restored)
         verify(restored).amount = 3
@@ -72,7 +72,7 @@ class GroundItemTheftPresentationTest {
             doReturn(Transformation(Vector3f(), Quaternionf(), Vector3f(0.5f), Quaternionf())).`when`(display).transformation
             doReturn("Dani").`when`(player).name
             persistence.setGroundItemState(display, GroundItemState.STOLEN)
-            persistence.setSaleSnapshot(display, SaleSnapshot("bread", 3, StoredPrice.Legacy("gold", 10), Vector3f(0.8f)))
+            persistence.setSaleSnapshot(display, SaleSnapshot("bread", 3, StoredPrice.Coins("gold", 10), Vector3f(0.8f)))
             theft = GroundItemTheftService(
                 mock(SneakyGroundItems::class.java), persistence, mock(PlacementService::class.java),
                 mock(GroundItemDisplayService::class.java), mock(GroundItemMetadataService::class.java),

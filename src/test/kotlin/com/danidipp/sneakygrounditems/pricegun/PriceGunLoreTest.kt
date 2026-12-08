@@ -1,6 +1,5 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.commerce.FakeEconomy
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import kotlin.test.Test
@@ -14,7 +13,7 @@ class PriceGunLoreTest {
 
     @Test
     fun `replaces the settings block after the last blank line`() {
-        val settings = PriceGunSettings().withMode(PriceGunMode.SILVER).withPrice(FakeEconomy.COIN.unit("silver").orElseThrow(), 250)
+        val settings = PriceGunSettings().withMode(PriceGunMode.SILVER).withPrice("silver", 250)
         assertEquals(
             listOf("Value: 1000 Gold", "One gun for pricing", "", "Mode: Silver", "Price: 250 Silver"),
             plain(PriceGunLore.build(definition, settings)),
@@ -23,7 +22,7 @@ class PriceGunLoreTest {
 
     @Test
     fun `a per item price says each`() {
-        val settings = PriceGunSettings(basis = PriceBasis.EACH).withPrice(FakeEconomy.COIN.unit("gold").orElseThrow(), 5)
+        val settings = PriceGunSettings(basis = PriceBasis.EACH).withPrice("gold", 5)
         assertEquals(
             listOf("Value: 1000 Gold", "One gun for pricing", "", "Mode: Gold", "Price: 5 Gold each"),
             plain(PriceGunLore.build(definition, settings)),

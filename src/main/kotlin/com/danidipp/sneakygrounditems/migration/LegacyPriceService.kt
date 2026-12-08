@@ -12,7 +12,8 @@ import java.util.logging.Logger
 
 /**
  * Ground items priced before the economy, as they are seen (chunk load, click). Nothing here writes to a display, so
- * the old plugin finds every display from before the cutover as it left it.
+ * the old plugin finds every display from before the cutover as it left it. A price is a coin and a count before the
+ * economy and since; only a payment display without [PersistenceService.isPaidIntoEconomy] has money to move in.
  *
  * - A payment display priced in penny, silver or gold holds money that is in no account. Its amount moves into its
  *   account by a transfer keyed with the display's UUID from `world/sneakygrounditems:migration`, sent on every sighting
@@ -43,7 +44,7 @@ internal class LegacyPriceService(
     fun seen(display: ItemDisplay) {
         val state = persistence.getGroundItemState(display)
         if (state == GroundItemState.NORMAL) return
-        val stored = persistence.getStoredPrice(display) as? StoredPrice.Legacy ?: return
+        val stored = persistence.getStoredPrice(display) as? StoredPrice.Coins ?: return
         val amount = money.price(stored)
         if (amount == null) {
             if (logged.add(display.uniqueId)) {
@@ -54,7 +55,7 @@ internal class LegacyPriceService(
             }
             return
         }
-        if (state != GroundItemState.PAYMENT || !money.ready) return
+        if (state != GroundItemState.PAYMENT || !isFromBeforeTheEconomy(display) || !money.ready) return
         val uuid = display.uniqueId
         if (uuid in answered || uuid in moving) return
         if (!amount.isPositive) {
@@ -85,6 +86,14 @@ internal class LegacyPriceService(
      */
     fun isMoving(display: ItemDisplay): Boolean =
         persistence.getGroundItemState(display) == GroundItemState.PAYMENT &&
-            persistence.getStoredPrice(display) is StoredPrice.Legacy &&
+            persistence.getStoredPrice(display) is StoredPrice.Coins &&
+            isFromBeforeTheEconomy(display) &&
             display.uniqueId !in answered
+
+    /**
+     * A payment display priced in coins is from before the economy unless its buyer paid into its account, which a
+     * purchase since the economy writes on it ([PersistenceService.isPaidIntoEconomy]). Its price keys alone look the
+     * same either way, as do a sale's, which holds no money.
+     */
+    private fun isFromBeforeTheEconomy(display: ItemDisplay): Boolean = !persistence.isPaidIntoEconomy(display)
 }

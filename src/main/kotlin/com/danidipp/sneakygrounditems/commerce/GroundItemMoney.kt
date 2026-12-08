@@ -45,15 +45,31 @@ internal class GroundItemMoney(
         false
     }
 
-    /** A stored price as money. Null when there is none, or when it is in a unit the economy does not know. */
+    /**
+     * A stored price as money, by the economy's unit values now: the count times its unit's value. Null when there is
+     * none, or when it is in a unit the economy does not know.
+     */
     fun price(stored: StoredPrice?): Money? = when (stored) {
         null -> null
         is StoredPrice.Base -> coin.amount(stored.amount)
-        is StoredPrice.Legacy -> coin.unit(stored.unit).map { coin.amount(Math.multiplyExact(stored.count, it.value())) }.orElse(null)
+        is StoredPrice.Coins -> coin.unit(stored.unit).map { coin.amount(Math.multiplyExact(stored.count, it.value())) }.orElse(null)
+    }
+
+    /**
+     * A stored price as the coin and count players see. A base amount from a test build reads in the largest unit it is
+     * a whole number of.
+     */
+    fun coins(stored: StoredPrice?): StoredPrice.Coins? = when (stored) {
+        null -> null
+        is StoredPrice.Coins -> stored
+        is StoredPrice.Base -> {
+            val unit = coin.units().firstOrNull { stored.amount % it.value() == 0L } ?: coin.base()
+            StoredPrice.Coins(unit.id(), stored.amount / unit.value())
+        }
     }
 
     /** Whether [stored] was written in a unit the economy does not know (diamond, mythril). */
-    fun isRetired(stored: StoredPrice?): Boolean = stored is StoredPrice.Legacy && coin.unit(stored.unit).isEmpty
+    fun isRetired(stored: StoredPrice?): Boolean = stored is StoredPrice.Coins && coin.unit(stored.unit).isEmpty
 
     /** The buyer pays [price] into the display's account: carried cash first, then the worn character's wallet, never the bank. */
     fun buy(buyer: UUID, price: Money, display: UUID): Counter.Paid =

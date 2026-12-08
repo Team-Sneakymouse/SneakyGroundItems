@@ -76,7 +76,7 @@ internal class PriceGunMenu(
         if (step != null) {
             val delta = if (shift) step * 10 else step
             val settings = PriceGunSettings.update(player, holder.gunSlot) {
-                it.withPrice(unit, it.price(unitId).toLong() + delta)
+                it.withPrice(unitId, it.price(unitId).toLong() + delta)
             } ?: return
             PriceGunEffects.playStep(player, delta)
             refresh(view, settings)

@@ -7,7 +7,8 @@ import java.util.Locale
 
 /**
  * Prices as people read them: `900k`, `1m`, `1.3m` when that short form is exact, otherwise the full number with
- * thousands separators (`1,250,000`, `1,234`). An amount of money is shown in its currency's units: `2 Gold, 3 Silver`.
+ * thousands separators (`1,250,000`, `1,234`). A price reads in the coin it was set in (`100 Penny`); an amount of money
+ * that is no price (what is missing, what is short) is shown in its currency's units: `2 Gold, 3 Silver`.
  */
 internal object PriceFormat {
     private val UNITS = listOf(1_000_000_000L to "b", 1_000_000L to "m", 1_000L to "k")
@@ -37,15 +38,18 @@ internal object PriceFormat {
         return (if (amount.isNegative) "-" else "") + parts.joinToString(", ")
     }
 
-    /** The price of one item in a stack, in the largest unit it reaches, rounded to one decimal place: `3.3 Gold`. */
-    fun each(total: Money, quantity: Int): String {
-        val currency = total.currency()
-        val each = BigDecimal.valueOf(total.amount()).divide(BigDecimal.valueOf(quantity.coerceAtLeast(1).toLong()), 10, RoundingMode.HALF_UP)
-        val unit = currency.units().firstOrNull { each >= BigDecimal.valueOf(it.value()) } ?: currency.base()
-        val count = each.divide(BigDecimal.valueOf(unit.value()), 1, RoundingMode.HALF_UP)
-        val text = if (count.signum() == 0 || count.stripTrailingZeros().scale() <= 0) format(count.toLong())
-        else String.format(Locale.US, "%,.1f", count)
-        return "$text ${unit.name(if (count.compareTo(BigDecimal.ONE) == 0) 1 else 2)}"
+    /** A price as the seller set it: `100 Penny`, `1.5m Gold`. */
+    fun coins(unit: String, count: Long): String = "${format(count)} ${unitName(unit)}"
+
+    /** How a price names its coin: `Penny`, `Silver`, `Gold` (and `Diamond`, `Mythril` from before the economy). */
+    fun unitName(unit: String): String = unit.replaceFirstChar { it.uppercase() }
+
+    /** The price of one item in a stack, as a count of the coin the total is in, rounded to one decimal place. */
+    fun formatEach(totalCount: Long, quantity: Int): String {
+        val each = BigDecimal.valueOf(totalCount)
+            .divide(BigDecimal.valueOf(quantity.coerceAtLeast(1).toLong()), 1, RoundingMode.HALF_UP)
+        if (each.signum() == 0 || each.stripTrailingZeros().scale() <= 0) return format(each.toLong())
+        return String.format(Locale.US, "%,.1f", each)
     }
 
     private fun grouped(price: Long): String = String.format(Locale.US, "%,d", price)

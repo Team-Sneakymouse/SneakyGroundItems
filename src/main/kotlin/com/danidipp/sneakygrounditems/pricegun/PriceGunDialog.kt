@@ -93,7 +93,7 @@ internal object PriceGunDialog {
                     show(who, gunSlot, mode, unit, back, Component.text("Type a price of at least 1, like 1500, 1.5k or 2m.", NamedTextColor.RED), chosen)
                     return@customClick
                 }
-                if (PriceGunSettings.update(who, gunSlot) { it.withBasis(chosen).withPrice(unit, price.toLong()) } != null) {
+                if (PriceGunSettings.update(who, gunSlot) { it.withBasis(chosen).withPrice(unit.id(), price.toLong()) } != null) {
                     PriceGunEffects.playPriceSet(who)
                     back(who)
                 }

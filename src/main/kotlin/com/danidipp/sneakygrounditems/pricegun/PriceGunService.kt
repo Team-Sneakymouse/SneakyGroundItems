@@ -7,6 +7,7 @@ import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.sneakyitems.api.HeldSlot
 import com.sneakyitems.api.ItemWatch
@@ -36,9 +37,6 @@ internal class PriceGunService(
     private val money: GroundItemMoney,
     val menu: PriceGunMenu = PriceGunMenu(money.coin),
 ) : AutoCloseable {
-    /** The economy's units the gun types prices in, largest first. */
-    private val gunUnits = money.coin.units().filter { PriceGunMode.forUnit(it.id()) != null }
-
     private val lastShotAt = HashMap<UUID, Long>()
     /** Until when the action bar shows a shot's result instead of the held-gun status. */
     private val feedbackUntil = HashMap<UUID, Long>()
@@ -108,7 +106,7 @@ internal class PriceGunService(
                         NamedTextColor.RED,
                     )
                 } else {
-                    val result = commerceService.sellGroundItem(player, display, money.coin.amount(settings.saleTotal(unit, amount)))
+                    val result = commerceService.sellGroundItem(player, display, StoredPrice.Coins(unit.id(), settings.saleCount(unit.id(), amount)))
                     (if (result.success) PriceGunEffects.Impact.HIT else PriceGunEffects.Impact.FIZZLE) to result.message
                 }
             }
@@ -145,19 +143,20 @@ internal class PriceGunService(
     }
 
     /**
-     * Copies a sale item's price into the gun, in the largest of gold, silver and penny it is a whole number of. False
-     * when the item's price can't be read or fits no unit.
+     * Copies a sale item's price into the gun: the coin it was set in and its count. False when the item's price can't
+     * be read or is in a coin the gun has no mode for.
      */
     private fun sample(player: Player, gunSlot: Int, display: ItemDisplay): Boolean {
-        val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return false
-        val total = money.price(persistence.getStoredPrice(display)) ?: return false
-        val copied = PriceGunSettings.of(gun).copySale(gunUnits, total.amount(), display.itemStack.amount) ?: return false
-        val stored = PriceGunSettings.update(player, gunSlot) { copied } ?: return false
-        PriceGunEffects.sample(plugin, player, stored.mode, display.location)
+        val price = money.coins(persistence.getStoredPrice(display)) ?: return false
+        val mode = PriceGunMode.forUnit(price.unit) ?: return false
+        val amount = display.itemStack.amount
+        val stored = PriceGunSettings.update(player, gunSlot) { it.withMode(mode).copySale(price.unit, price.count, amount) }
+            ?: return false
+        PriceGunEffects.sample(plugin, player, mode, display.location)
         feedback(
             player,
             Component.text("Copied price: ", NamedTextColor.GRAY)
-                .append(Component.text(stored.priceText(stored.mode), NamedTextColor.YELLOW)),
+                .append(Component.text(stored.priceText(mode), NamedTextColor.YELLOW)),
         )
         return true
     }

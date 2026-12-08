@@ -27,11 +27,13 @@ internal class PersistenceService(plugin: Plugin) {
     private val faceKey = NamespacedKey(plugin, "ground_item_face")
     private val legacyFaceKey = legacyKey("ground_item_face")
     private val stateKey = NamespacedKey(plugin, "ground_item_state")
-    /** The price in base units of the economy's coin currency. */
+    // The price as the seller set it: a coin's unit id and a count of it.
+    private val unitKey = NamespacedKey(plugin, "ground_item_currency")
+    private val countKey = NamespacedKey(plugin, "ground_item_price")
+    /** A price in base units alone, written by test builds of the economy branch. Read, never written for a new price. */
     private val amountKey = NamespacedKey(plugin, "ground_item_amount")
-    // Written before the economy: a unit id and a count of it. Read, never written for a new price.
-    private val legacyUnitKey = NamespacedKey(plugin, "ground_item_currency")
-    private val legacyCountKey = NamespacedKey(plugin, "ground_item_price")
+    /** On a payment display: its buyer paid into its economy account, so it has no money from before the economy to move in. */
+    private val paidIntoEconomyKey = NamespacedKey(plugin, "ground_item_paid_into_economy")
     // Persisted key names predate STOLEN and remain unchanged for PAYMENT compatibility.
     private val saleMagicItemIdKey = NamespacedKey(plugin, "ground_item_payment_magicitem_id")
     private val saleItemAmountKey = NamespacedKey(plugin, "ground_item_payment_item_amount")
@@ -86,47 +88,63 @@ internal class PersistenceService(plugin: Plugin) {
     }
 
     /**
-     * The base amount when one is stored, else the count of a unit written before the economy; null when neither reads.
-     * Reading never writes: an old price stays in its old keys.
+     * The coin and count when they are stored, else a base amount from a test build; null when neither reads. Reading
+     * never writes: a price from before the economy stays as it is.
      */
     fun getStoredPrice(entity: PersistentDataHolder): StoredPrice? {
         val data = entity.persistentDataContainer
-        data.get(amountKey, PersistentDataType.STRING)?.let { raw ->
-            return raw.toLongOrNull()?.takeIf { it >= 0 }?.let(StoredPrice::Base)
+        val unit = data.get(unitKey, PersistentDataType.STRING)
+        if (unit != null) {
+            val count = data.get(countKey, PersistentDataType.STRING)?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
+            return StoredPrice.Coins(unit, count)
         }
-        val unit = data.get(legacyUnitKey, PersistentDataType.STRING) ?: return null
-        val count = data.get(legacyCountKey, PersistentDataType.STRING)?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
-        return StoredPrice.Legacy(unit, count)
+        val amount = data.get(amountKey, PersistentDataType.STRING) ?: return null
+        return amount.toLongOrNull()?.takeIf { it >= 0 }?.let(StoredPrice::Base)
     }
 
     /**
-     * Writes [price] in its own shape and removes the other one. A new price is always [StoredPrice.Base], and is only
-     * written when a player changes the display (sells, re-prices, buys): nothing rewrites a price from before the
-     * economy for its own sake. The old keys go with it so the old plugin never reads a price the economy now holds.
+     * Writes [price] in its own shape and removes the other one. A price is only written when a player changes the
+     * display (sells, re-prices, buys, steals or restores it): nothing rewrites a price from before the economy for its
+     * own sake.
      */
     fun setStoredPrice(entity: PersistentDataHolder, price: StoredPrice?) {
         val data = entity.persistentDataContainer
         when (price) {
             null -> {
+                data.remove(unitKey)
+                data.remove(countKey)
                 data.remove(amountKey)
-                data.remove(legacyUnitKey)
-                data.remove(legacyCountKey)
+            }
+            is StoredPrice.Coins -> {
+                data.set(unitKey, PersistentDataType.STRING, price.unit)
+                data.set(countKey, PersistentDataType.STRING, price.count.toString())
+                data.remove(amountKey)
             }
             is StoredPrice.Base -> {
+                data.remove(unitKey)
+                data.remove(countKey)
                 data.set(amountKey, PersistentDataType.STRING, price.amount.toString())
-                data.remove(legacyUnitKey)
-                data.remove(legacyCountKey)
-            }
-            is StoredPrice.Legacy -> {
-                data.remove(amountKey)
-                data.set(legacyUnitKey, PersistentDataType.STRING, price.unit)
-                data.set(legacyCountKey, PersistentDataType.STRING, price.count.toString())
             }
         }
     }
 
-    /** Sets the price in base units of the economy's coin currency. */
-    fun setPrice(entity: PersistentDataHolder, amount: Long) = setStoredPrice(entity, StoredPrice.Base(amount))
+    /** Sets the price as a count of a coin, as the seller set it. */
+    fun setPrice(entity: PersistentDataHolder, unit: String, count: Long) = setStoredPrice(entity, StoredPrice.Coins(unit, count))
+
+    /**
+     * Whether this payment display's buyer paid into its economy account. A payment display without it, priced in coins,
+     * is from before the economy and its money moves in once ([com.danidipp.sneakygrounditems.migration.LegacyPriceService]).
+     */
+    fun isPaidIntoEconomy(entity: PersistentDataHolder): Boolean =
+        entity.persistentDataContainer.has(paidIntoEconomyKey, PersistentDataType.BYTE)
+
+    fun setPaidIntoEconomy(entity: PersistentDataHolder, paid: Boolean) {
+        if (paid) {
+            entity.persistentDataContainer.set(paidIntoEconomyKey, PersistentDataType.BYTE, 1)
+        } else {
+            entity.persistentDataContainer.remove(paidIntoEconomyKey)
+        }
+    }
 
     fun getSaleMagicItemId(entity: PersistentDataHolder): String? {
         return entity.persistentDataContainer.get(saleMagicItemIdKey, PersistentDataType.STRING)
@@ -245,6 +263,7 @@ internal class PersistenceService(plugin: Plugin) {
     fun clearCommerceData(entity: PersistentDataHolder) {
         setGroundItemState(entity, GroundItemState.NORMAL)
         setStoredPrice(entity, null)
+        setPaidIntoEconomy(entity, false)
         setSaleMagicItemId(entity, null)
         setSaleItemAmount(entity, null)
         setOriginalSaleScale(entity, null)

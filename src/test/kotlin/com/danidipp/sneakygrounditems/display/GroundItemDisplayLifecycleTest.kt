@@ -61,10 +61,10 @@ class GroundItemDisplayLifecycleTest {
         val persistence = PersistenceService(testPlugin())
         val look = FakeLook()
         val legacyPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, model = null)
-        persistence.setStoredPrice(legacyPayment, StoredPrice.Legacy("silver", 5))
+        persistence.setStoredPrice(legacyPayment, StoredPrice.Coins("silver", 5))
         val legacyStolen = commerceDisplay(persistence, look, GroundItemState.STOLEN, model = null)
         val currentPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, CoinModels.GOLD)
-        persistence.setPrice(currentPayment, 25_000)
+        persistence.setStoredPrice(currentPayment, StoredPrice.Base(25_000))
 
         service(persistence, look).processEntities(listOf(legacyPayment, legacyStolen, currentPayment))
 
@@ -72,7 +72,7 @@ class GroundItemDisplayLifecycleTest {
         verify(legacyStolen).setItemStack(look.created.getValue(GroundItemTheftService.STOLEN_ITEM_NOTICE_MODEL))
         verify(currentPayment, never()).setItemStack(any())
         assertEquals(GroundItemState.PAYMENT, persistence.getGroundItemState(legacyPayment))
-        assertEquals(StoredPrice.Legacy("silver", 5), persistence.getStoredPrice(legacyPayment))
+        assertEquals(StoredPrice.Coins("silver", 5), persistence.getStoredPrice(legacyPayment))
     }
 
     private fun service(persistence: PersistenceService, look: DisplayLook) = GroundItemDisplayService(

@@ -2,7 +2,6 @@ package com.danidipp.sneakygrounditems.display.labels
 
 import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.model.StoredPrice
-import com.sneakyeconomy.api.money.Money
 import com.danidipp.sneakygrounditems.display.PlacementService
 import com.danidipp.sneakygrounditems.integration.Probe
 import com.danidipp.sneakygrounditems.display.labels.packet.PaperLabelPackets
@@ -163,7 +162,7 @@ internal class GroundItemLabels(
         const val REFRESH_TICKS = 10
         private const val MAX_CREATIONS_PER_TICK = 64
 
-        /** [money] turns a stored price into money; an item priced in a unit the economy does not know has no label. */
+        /** [money] reads a stored price as its coin and count; an item priced in a unit the economy does not know has no label. */
         fun create(plugin: Plugin, persistence: PersistenceService, placement: PlacementService, money: GroundItemMoney, probe: Probe? = null) =
             GroundItemLabels(BukkitLabelEnvironment(plugin, persistence, placement, money, probe), PaperLabelPackets(plugin), probe)
     }
@@ -288,7 +287,7 @@ private class BukkitLabelEnvironment(
             built = true
             // Priced in diamond or mythril: no label, and LegacyPriceService has logged it.
             if (state != GroundItemState.STOLEN && money.isRetired(price)) null
-            else derive(item, state, showoff, money.price(price), face)
+            else derive(item, state, showoff, money.coins(price), face)
         }
         if (!built) probe?.count("labels.reused")
         return label
@@ -299,7 +298,7 @@ private class BukkitLabelEnvironment(
         item: ItemDisplay,
         state: GroundItemState,
         showoff: Boolean,
-        price: Money?,
+        price: StoredPrice.Coins?,
         face: BlockFace?,
     ): GroundItemLabel? {
         val deriveStarted = probe?.start() ?: 0L

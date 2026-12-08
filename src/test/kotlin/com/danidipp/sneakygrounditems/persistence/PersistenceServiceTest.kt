@@ -17,6 +17,7 @@ import org.joml.Vector3f
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class PersistenceServiceTest {
@@ -28,14 +29,14 @@ class PersistenceServiceTest {
         val partnerUuid = UUID.randomUUID()
 
         persistence.setGroundItemState(holder, GroundItemState.SALE)
-        persistence.setPrice(holder, 2_100)
+        persistence.setPrice(holder, "penny", 100)
         persistence.setSaleMagicItemId(holder, "copper_ring")
         persistence.setSaleItemAmount(holder, 3)
         persistence.setPartnerUuid(holder, partnerUuid)
         persistence.setFace(holder, BlockFace.WEST)
 
         assertEquals(GroundItemState.SALE, persistence.getGroundItemState(holder))
-        assertEquals(StoredPrice.Base(2_100), persistence.getStoredPrice(holder))
+        assertEquals(StoredPrice.Coins("penny", 100), persistence.getStoredPrice(holder))
         assertEquals("copper_ring", persistence.getSaleMagicItemId(holder))
         assertEquals(3, persistence.getSaleItemAmount(holder))
         assertEquals(partnerUuid, persistence.getPartnerUuid(holder))
@@ -43,34 +44,60 @@ class PersistenceServiceTest {
     }
 
     @Test
-    fun aPriceWrittenBeforeTheEconomyIsReadAsItsUnitAndCountUntilANewPriceReplacesIt() {
+    fun aPriceIsWrittenAsTheCoinsIdAndTheCountAsBeforeTheEconomy() {
+        val holder = FakePersistentDataHolder()
+        val data = holder.persistentDataContainer
+
+        persistence.setPrice(holder, "penny", 100)
+
+        assertEquals("penny", data.get(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), PersistentDataType.STRING))
+        assertEquals("100", data.get(NamespacedKey("sneakygrounditemstest", "ground_item_price"), PersistentDataType.STRING))
+        assertEquals(2, data.keys.size)
+    }
+
+    @Test
+    fun aPriceWrittenBeforeTheEconomyIsReadAsItsUnitAndCountWithoutWriting() {
         val holder = FakePersistentDataHolder()
         val data = holder.persistentDataContainer
         data.set(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), PersistentDataType.STRING, "silver")
         data.set(NamespacedKey("sneakygrounditemstest", "ground_item_price"), PersistentDataType.STRING, "42")
 
         val before = data.snapshot()
-        assertEquals(StoredPrice.Legacy("silver", 42), persistence.getStoredPrice(holder))
+        assertEquals(StoredPrice.Coins("silver", 42), persistence.getStoredPrice(holder))
         assertEquals(before, data.snapshot(), "reading an old price does not write")
+    }
 
-        persistence.setPrice(holder, 2_100)
+    @Test
+    fun aBaseAmountFromATestBuildIsReadUntilANewPriceReplacesIt() {
+        val holder = FakePersistentDataHolder()
+        val data = holder.persistentDataContainer
+        data.set(NamespacedKey("sneakygrounditemstest", "ground_item_amount"), PersistentDataType.STRING, "2100")
+
         assertEquals(StoredPrice.Base(2_100), persistence.getStoredPrice(holder))
-        assertEquals(setOf(NamespacedKey("sneakygrounditemstest", "ground_item_amount")), data.keys)
+
+        persistence.setPrice(holder, "silver", 42)
+        assertEquals(StoredPrice.Coins("silver", 42), persistence.getStoredPrice(holder))
+        assertEquals(
+            setOf(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), NamespacedKey("sneakygrounditemstest", "ground_item_price")),
+            data.keys,
+        )
     }
 
     @Test
     fun clearCommerceDataResetsOptionalMetadata() {
         val holder = FakePersistentDataHolder()
         persistence.setGroundItemState(holder, GroundItemState.PAYMENT)
-        persistence.setStoredPrice(holder, StoredPrice.Legacy("diamond", 99))
+        persistence.setStoredPrice(holder, StoredPrice.Coins("diamond", 99))
         persistence.setSaleMagicItemId(holder, "copper_ring")
         persistence.setSaleItemAmount(holder, 3)
         persistence.setPartnerUuid(holder, UUID.randomUUID())
+        persistence.setPaidIntoEconomy(holder, true)
 
         persistence.clearCommerceData(holder)
 
         assertEquals(GroundItemState.NORMAL, persistence.getGroundItemState(holder))
         assertNull(persistence.getStoredPrice(holder))
+        assertFalse(persistence.isPaidIntoEconomy(holder))
         assertNull(persistence.getSaleMagicItemId(holder))
         assertNull(persistence.getSaleItemAmount(holder))
         assertNull(persistence.getPartnerUuid(holder))
@@ -101,7 +128,7 @@ class PersistenceServiceTest {
         val snapshot = SaleSnapshot(
             magicItemId = "copper_ring",
             itemAmount = 3,
-            price = StoredPrice.Legacy("silver", 42),
+            price = StoredPrice.Coins("silver", 42),
             originalScale = Vector3f(0.75f, 0.75f, 0.75f),
         )
 
