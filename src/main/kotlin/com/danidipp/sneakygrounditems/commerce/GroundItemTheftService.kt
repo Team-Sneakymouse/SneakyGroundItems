@@ -55,8 +55,7 @@ internal class GroundItemTheftService(
         }
         val resolvedMagicItemId = magicItemId ?: return failure("That ground item cannot be stolen")
 
-        val currency = persistence.getCurrency(display) ?: return failure("That sale item has incomplete data")
-        val price = persistence.getPrice(display) ?: return failure("That sale item has incomplete data")
+        val price = persistence.getStoredPrice(display) ?: return failure("That sale item has incomplete data")
         val displayUuid = display.uniqueId
         if (!runtimeState.tryBeginDisplayResolution(displayUuid)) {
             return failure("That ground item is already being changed")
@@ -66,7 +65,6 @@ internal class GroundItemTheftService(
             val snapshot = SaleSnapshot(
                 magicItemId = resolvedMagicItemId,
                 itemAmount = stack.amount,
-                currency = currency,
                 price = price,
                 originalScale = Vector3f(display.transformation.scale),
             )
@@ -135,8 +133,7 @@ internal class GroundItemTheftService(
         }
         persistence.setGroundItemState(display, GroundItemState.SALE)
         persistence.setSaleSnapshot(display, null)
-        persistence.setCurrency(display, snapshot.currency)
-        persistence.setPrice(display, snapshot.price)
+        persistence.setStoredPrice(display, snapshot.price)
     }
 
     private fun createMagicItemStack(magicItemId: String): ItemStack? {

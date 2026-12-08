@@ -45,7 +45,7 @@ class GroundItemLabelsTest {
         env.sources[bob.id] = listOf(source(10.0))
         labels.start()
         env.advance()
-        val stolen = GroundItemLabel.derive(GroundItemState.STOLEN, Component.empty(), 1, null, null, BlockFace.UP)!!
+        val stolen = GroundItemLabel.derive(GroundItemState.STOLEN, Component.empty(), 1, null, BlockFace.UP)!!
         env.sources[alice.id] = listOf(source(label = stolen))
         env.sources[bob.id] = emptyList()
         env.advance(9)

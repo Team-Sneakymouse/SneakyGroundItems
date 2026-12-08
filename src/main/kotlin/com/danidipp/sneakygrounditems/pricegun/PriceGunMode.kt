@@ -1,6 +1,5 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.commerce.Currency
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextColor
 import org.bukkit.Color
@@ -11,7 +10,8 @@ internal enum class PriceGunMode(
     val id: String,
     val label: String,
     val color: TextColor,
-    val currency: Currency?,
+    /** The unit of the economy's coin a price is typed in (`gold`, `silver`, `penny`); null for the lock modes. */
+    val unit: String?,
     /** Beam colours, cycled along the beam. */
     val beam: List<Color>,
     val firePitch: Float,
@@ -20,17 +20,17 @@ internal enum class PriceGunMode(
     val description: String,
 ) {
     GOLD(
-        "gold", "Gold", NamedTextColor.GOLD, Currency.GOLD,
+        "gold", "Gold", NamedTextColor.GOLD, "gold",
         listOf(Color.fromRGB(0xFFC83D), Color.fromRGB(0xFFF2B0)), 0.6f,
         NamespacedKey("lom", "coin_gold"), "Price items in Gold.",
     ),
     SILVER(
-        "silver", "Silver", NamedTextColor.WHITE, Currency.SILVER,
+        "silver", "Silver", NamedTextColor.WHITE, "silver",
         listOf(Color.fromRGB(0xD9DDE3), Color.fromRGB(0x9AA3AE)), 0.7f,
         NamespacedKey("lom", "coin_silver"), "Price items in Silver.",
     ),
     PENNY(
-        "penny", "Penny", NamedTextColor.RED, Currency.PENNY,
+        "penny", "Penny", NamedTextColor.RED, "penny",
         listOf(Color.fromRGB(0xC8723C), Color.fromRGB(0xE9A26B)), 0.8f,
         NamespacedKey("lom", "coin_copper"), "Price items in Pennies.",
     ),
@@ -57,6 +57,6 @@ internal enum class PriceGunMode(
     companion object {
         fun fromId(id: String): PriceGunMode? = entries.firstOrNull { it.id == id }
 
-        fun forCurrency(currency: Currency): PriceGunMode? = entries.firstOrNull { it.currency == currency }
+        fun forUnit(unitId: String): PriceGunMode? = entries.firstOrNull { it.unit == unitId }
     }
 }

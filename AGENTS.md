@@ -12,4 +12,5 @@ Build commands, architecture facts and recorded local exceptions in this file ar
 <!-- END TEAM-POLICY MANAGED BOOTSTRAP -->
 
 - When changing ground-item behavior or terminology, read [CONTEXT.md](CONTEXT.md) and [GLOSSARY.md](GLOSSARY.md).
+- Buying and collecting go through SneakyEconomy (`commerce/GroundItemMoney.kt`); its `docs/understanding.md` is the source of truth for money rules. Tests run against the stand-in `src/test/.../commerce/FakeEconomy.kt`.
 - When changing persisted ground-item metadata, check SneakyBalls consumers as well as compatibility with saved worlds; SneakyBalls reads the PDC directly.

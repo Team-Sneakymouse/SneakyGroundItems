@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
+import com.danidipp.sneakygrounditems.commerce.CoinModels
 import io.papermc.paper.datacomponent.DataComponentTypes
 import org.bukkit.Bukkit
 import org.bukkit.Color
@@ -133,7 +134,7 @@ internal object PriceGunEffects {
             Impact.HIT -> when (mode) {
                 PriceGunMode.GOLD, PriceGunMode.SILVER, PriceGunMode.PENNY -> {
                     val coin = ItemStack(Material.PAPER).apply {
-                        setData(DataComponentTypes.ITEM_MODEL, mode.currency!!.itemModel)
+                        setData(DataComponentTypes.ITEM_MODEL, CoinModels.forUnit(mode.unit!!))
                     }
                     world.spawnParticle(Particle.ITEM, at.clone().add(0.0, 0.15, 0.0), 10, 0.1, 0.05, 0.1, 0.12, coin)
                     ring(at, mode.beam.first(), 0.4, 14)

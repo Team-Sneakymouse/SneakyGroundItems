@@ -2,6 +2,7 @@ package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
+import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
 import com.danidipp.sneakygrounditems.lock.LockService
@@ -32,8 +33,12 @@ internal class PriceGunService(
     private val lookupService: GroundItemLookupService,
     private val commerceService: GroundItemCommerceService,
     private val lockService: LockService,
-    val menu: PriceGunMenu = PriceGunMenu(),
+    private val money: GroundItemMoney,
+    val menu: PriceGunMenu = PriceGunMenu(money.coin),
 ) : AutoCloseable {
+    /** The economy's units the gun types prices in, largest first. */
+    private val gunUnits = money.coin.units().filter { PriceGunMode.forUnit(it.id()) != null }
+
     private val lastShotAt = HashMap<UUID, Long>()
     /** Until when the action bar shows a shot's result instead of the held-gun status. */
     private val feedbackUntil = HashMap<UUID, Long>()
@@ -75,8 +80,12 @@ internal class PriceGunService(
             return
         }
 
-        val (impact, message) = when (val currency = mode.currency) {
-            null -> {
+        val unit = mode.unit?.let { money.coin.unit(it).orElse(null) }
+        val (impact, message) = when {
+            mode.unit != null && unit == null ->
+                PriceGunEffects.Impact.FIZZLE to Component.text("The economy has no ${mode.label} coin", NamedTextColor.RED)
+
+            unit == null -> {
                 val result = when (mode) {
                     PriceGunMode.UNLOCK -> lockService.unlock(player, display)
                     else -> lockService.lock(player, display, showoff = mode == PriceGunMode.SHOWOFF)
@@ -91,15 +100,15 @@ internal class PriceGunService(
 
             else -> {
                 val amount = display.itemStack.amount
-                val total = settings.saleTotal(currency, amount)
+                val total = settings.saleTotal(unit, amount)
                 if (total > Constants.MAX_SELL_PRICE) {
                     PriceGunEffects.Impact.FIZZLE to Component.text(
-                        "$amount × ${PriceFormat.format(settings.price(currency))} $currency is over the " +
-                            "${PriceFormat.format(Constants.MAX_SELL_PRICE)} limit",
+                        "$amount × ${settings.priceText(mode).removeSuffix(" each")} is over the " +
+                            "${PriceFormat.money(money.coin.amount(Constants.MAX_SELL_PRICE))} limit",
                         NamedTextColor.RED,
                     )
                 } else {
-                    val result = commerceService.sellGroundItem(player, display, total.toInt(), currency)
+                    val result = commerceService.sellGroundItem(player, display, money.coin.amount(total))
                     (if (result.success) PriceGunEffects.Impact.HIT else PriceGunEffects.Impact.FIZZLE) to result.message
                 }
             }
@@ -135,19 +144,20 @@ internal class PriceGunService(
         return true
     }
 
-    /** Copies a sale item's price and currency into the gun. False when the item's sale data can't be read. */
+    /**
+     * Copies a sale item's price into the gun, in the largest of gold, silver and penny it is a whole number of. False
+     * when the item's price can't be read or fits no unit.
+     */
     private fun sample(player: Player, gunSlot: Int, display: ItemDisplay): Boolean {
-        val currency = persistence.getCurrency(display) ?: return false
-        val mode = PriceGunMode.forCurrency(currency) ?: return false
-        val total = persistence.getPrice(display) ?: return false
-        val amount = display.itemStack.amount
-        val stored = PriceGunSettings.update(player, gunSlot) { it.withMode(mode).copySale(currency, total, amount) }
-            ?: return false
-        PriceGunEffects.sample(plugin, player, mode, display.location)
+        val gun = PriceGunSettings.gunAt(player, gunSlot) ?: return false
+        val total = money.price(persistence.getStoredPrice(display)) ?: return false
+        val copied = PriceGunSettings.of(gun).copySale(gunUnits, total.amount(), display.itemStack.amount) ?: return false
+        val stored = PriceGunSettings.update(player, gunSlot) { copied } ?: return false
+        PriceGunEffects.sample(plugin, player, stored.mode, display.location)
         feedback(
             player,
             Component.text("Copied price: ", NamedTextColor.GRAY)
-                .append(Component.text(stored.priceText(currency), NamedTextColor.YELLOW)),
+                .append(Component.text(stored.priceText(stored.mode), NamedTextColor.YELLOW)),
         )
         return true
     }
@@ -170,10 +180,10 @@ internal class PriceGunService(
         val settings = PriceGunSettings.of(player.inventory.itemInMainHand)
         val mode = settings.mode
         val label = Component.text("Price Gun: ", NamedTextColor.GRAY).append(Component.text(mode.label, mode.color))
-        val currency = mode.currency ?: return label
+        if (mode.unit == null) return label
         return label
             .append(Component.text(" · ", NamedTextColor.DARK_GRAY))
-            .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW))
+            .append(Component.text(settings.priceText(mode), NamedTextColor.YELLOW))
     }
 
     private fun missPoint(player: Player): Location {

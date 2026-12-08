@@ -1,9 +1,9 @@
 package com.danidipp.sneakygrounditems.persistence
 
-import com.danidipp.sneakygrounditems.commerce.Currency
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.SaleSnapshot
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Entity
@@ -27,8 +27,11 @@ internal class PersistenceService(plugin: Plugin) {
     private val faceKey = NamespacedKey(plugin, "ground_item_face")
     private val legacyFaceKey = legacyKey("ground_item_face")
     private val stateKey = NamespacedKey(plugin, "ground_item_state")
-    private val currencyKey = NamespacedKey(plugin, "ground_item_currency")
-    private val priceKey = NamespacedKey(plugin, "ground_item_price")
+    /** The price in base units of the economy's coin currency. */
+    private val amountKey = NamespacedKey(plugin, "ground_item_amount")
+    // Written before the economy: a unit id and a count of it. Read, never written for a new price.
+    private val legacyUnitKey = NamespacedKey(plugin, "ground_item_currency")
+    private val legacyCountKey = NamespacedKey(plugin, "ground_item_price")
     // Persisted key names predate STOLEN and remain unchanged for PAYMENT compatibility.
     private val saleMagicItemIdKey = NamespacedKey(plugin, "ground_item_payment_magicitem_id")
     private val saleItemAmountKey = NamespacedKey(plugin, "ground_item_payment_item_amount")
@@ -82,35 +85,41 @@ internal class PersistenceService(plugin: Plugin) {
         entity.persistentDataContainer.set(stateKey, PersistentDataType.STRING, state.id)
     }
 
-    fun getCurrency(entity: PersistentDataHolder): Currency? {
-        val rawValue = entity.persistentDataContainer.get(currencyKey, PersistentDataType.STRING) ?: return null
-        return Currency.fromId(rawValue)
-    }
-
-    fun setCurrency(entity: PersistentDataHolder, currency: Currency?) {
+    /** The base amount when one is stored, else the count of a unit written before the economy; null when neither reads. */
+    fun getStoredPrice(entity: PersistentDataHolder): StoredPrice? {
         val data = entity.persistentDataContainer
-        if (currency == null) {
-            data.remove(currencyKey)
-            return
+        data.get(amountKey, PersistentDataType.STRING)?.let { raw ->
+            return raw.toLongOrNull()?.takeIf { it >= 0 }?.let(StoredPrice::Base)
         }
-
-        data.set(currencyKey, PersistentDataType.STRING, currency.id)
+        val unit = data.get(legacyUnitKey, PersistentDataType.STRING) ?: return null
+        val count = data.get(legacyCountKey, PersistentDataType.STRING)?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
+        return StoredPrice.Legacy(unit, count)
     }
 
-    fun getPrice(entity: PersistentDataHolder): Int? {
-        val rawValue = entity.persistentDataContainer.get(priceKey, PersistentDataType.STRING) ?: return null
-        return rawValue.toIntOrNull()?.takeIf { it >= 0 }
-    }
-
-    fun setPrice(entity: PersistentDataHolder, price: Int?) {
+    /** Writes [price] in its own shape and removes the other one. A new price is always [StoredPrice.Base]. */
+    fun setStoredPrice(entity: PersistentDataHolder, price: StoredPrice?) {
         val data = entity.persistentDataContainer
-        if (price == null) {
-            data.remove(priceKey)
-            return
+        when (price) {
+            null -> {
+                data.remove(amountKey)
+                data.remove(legacyUnitKey)
+                data.remove(legacyCountKey)
+            }
+            is StoredPrice.Base -> {
+                data.set(amountKey, PersistentDataType.STRING, price.amount.toString())
+                data.remove(legacyUnitKey)
+                data.remove(legacyCountKey)
+            }
+            is StoredPrice.Legacy -> {
+                data.remove(amountKey)
+                data.set(legacyUnitKey, PersistentDataType.STRING, price.unit)
+                data.set(legacyCountKey, PersistentDataType.STRING, price.count.toString())
+            }
         }
-
-        data.set(priceKey, PersistentDataType.STRING, price.toString())
     }
+
+    /** Sets the price in base units of the economy's coin currency. */
+    fun setPrice(entity: PersistentDataHolder, amount: Long) = setStoredPrice(entity, StoredPrice.Base(amount))
 
     fun getSaleMagicItemId(entity: PersistentDataHolder): String? {
         return entity.persistentDataContainer.get(saleMagicItemIdKey, PersistentDataType.STRING)
@@ -144,10 +153,9 @@ internal class PersistenceService(plugin: Plugin) {
     fun getSaleSnapshot(entity: PersistentDataHolder): SaleSnapshot? {
         val magicItemId = getSaleMagicItemId(entity) ?: return null
         val itemAmount = getSaleItemAmount(entity) ?: return null
-        val currency = getCurrency(entity) ?: return null
-        val price = getPrice(entity) ?: return null
+        val price = getStoredPrice(entity) ?: return null
         val originalScale = getOriginalSaleScale(entity) ?: return null
-        return SaleSnapshot(magicItemId, itemAmount, currency, price, originalScale)
+        return SaleSnapshot(magicItemId, itemAmount, price, originalScale)
     }
 
     fun setSaleSnapshot(entity: PersistentDataHolder, snapshot: SaleSnapshot?) {
@@ -160,8 +168,7 @@ internal class PersistenceService(plugin: Plugin) {
 
         setSaleMagicItemId(entity, snapshot.magicItemId)
         setSaleItemAmount(entity, snapshot.itemAmount)
-        setCurrency(entity, snapshot.currency)
-        setPrice(entity, snapshot.price)
+        setStoredPrice(entity, snapshot.price)
         setOriginalSaleScale(entity, snapshot.originalScale)
     }
 
@@ -230,8 +237,7 @@ internal class PersistenceService(plugin: Plugin) {
 
     fun clearCommerceData(entity: PersistentDataHolder) {
         setGroundItemState(entity, GroundItemState.NORMAL)
-        setCurrency(entity, null)
-        setPrice(entity, null)
+        setStoredPrice(entity, null)
         setSaleMagicItemId(entity, null)
         setSaleItemAmount(entity, null)
         setOriginalSaleScale(entity, null)

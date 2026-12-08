@@ -1,12 +1,13 @@
 package com.danidipp.sneakygrounditems.commerce
 
+import com.sneakyeconomy.api.money.Money
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.util.Locale
 
 /**
  * Prices as people read them: `900k`, `1m`, `1.3m` when that short form is exact, otherwise the full number with
- * thousands separators (`1,250,000`, `1,234`).
+ * thousands separators (`1,250,000`, `1,234`). An amount of money is shown in its currency's units: `2 Gold, 3 Silver`.
  */
 internal object PriceFormat {
     private val UNITS = listOf(1_000_000_000L to "b", 1_000_000L to "m", 1_000L to "k")
@@ -23,12 +24,28 @@ internal object PriceFormat {
         return if (tenths == 0L) "$whole$suffix" else "$whole.$tenths$suffix"
     }
 
-    /** The price of one item in a stack, rounded to one decimal place. */
-    fun formatEach(totalPrice: Int, quantity: Int): String {
-        val each = BigDecimal.valueOf(totalPrice.toLong())
-            .divide(BigDecimal.valueOf(quantity.coerceAtLeast(1).toLong()), 1, RoundingMode.HALF_UP)
-        if (each.signum() == 0 || each.stripTrailingZeros().scale() <= 0) return format(each.toLong())
-        return String.format(Locale.US, "%,.1f", each)
+    /** `1.5m Gold, 3 Silver, 1 Penny`: each unit of the currency, largest first, that the amount has. `0 Pennies` for zero. */
+    fun money(amount: Money): String {
+        val currency = amount.currency()
+        if (amount.isZero) return "0 ${currency.base().plural()}"
+        var rest = Math.abs(amount.amount())
+        val parts = currency.units().mapNotNull { unit ->
+            val count = rest / unit.value()
+            rest %= unit.value()
+            if (count > 0) "${format(count)} ${unit.name(count)}" else null
+        }
+        return (if (amount.isNegative) "-" else "") + parts.joinToString(", ")
+    }
+
+    /** The price of one item in a stack, in the largest unit it reaches, rounded to one decimal place: `3.3 Gold`. */
+    fun each(total: Money, quantity: Int): String {
+        val currency = total.currency()
+        val each = BigDecimal.valueOf(total.amount()).divide(BigDecimal.valueOf(quantity.coerceAtLeast(1).toLong()), 10, RoundingMode.HALF_UP)
+        val unit = currency.units().firstOrNull { each >= BigDecimal.valueOf(it.value()) } ?: currency.base()
+        val count = each.divide(BigDecimal.valueOf(unit.value()), 1, RoundingMode.HALF_UP)
+        val text = if (count.signum() == 0 || count.stripTrailingZeros().scale() <= 0) format(count.toLong())
+        else String.format(Locale.US, "%,.1f", count)
+        return "$text ${unit.name(if (count.compareTo(BigDecimal.ONE) == 0) 1 else 2)}"
     }
 
     private fun grouped(price: Long): String = String.format(Locale.US, "%,d", price)

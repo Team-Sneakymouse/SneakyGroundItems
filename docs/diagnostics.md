@@ -14,7 +14,7 @@ The label task (every tick) is the measured path:
 | Levels | `labels.viewers` (online players), `labels.sessions`, `labels.visible` (client-only labels currently shown) |
 
 `labels.derive` calls equal display names built. A built label is kept, by ground item, until its inputs change (stack
-instance, state, showoff, currency, price, face) or no viewer has been near the item for 30 ticks; items in a read chunk
+instance, state, showoff, price, face) or no viewer has been near the item for 30 ticks; items in a read chunk
 that no viewer is near build nothing. Each chunk read looks the label up once: `labels.derive` + `labels.reused` per cycle
 is the number of labelled items within range of at least one viewer.
 Shared reads reused = `labels.chunks-checked` − `labels.chunks-read` − `labels.chunks-unloaded`.

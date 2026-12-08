@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
+import com.sneakyeconomy.api.money.Currency
 import com.sneakyutils.util.DisplayOnlyInventoryHolder
 import io.papermc.paper.datacomponent.DataComponentTypes
 import io.papermc.paper.datacomponent.item.ItemLore
@@ -21,7 +22,10 @@ import org.bukkit.inventory.ItemStack
  * currency modes in slots 1-3, lock modes in 5-7, and for currency modes price steppers and a "type a price" field
  * on the second row (where the price can also be made per item). Clicks update the menu in place; clicking the selected mode closes it.
  */
-internal class PriceGunMenu {
+internal class PriceGunMenu(
+    /** The economy's coin currency: what a gold, silver or penny of a price is worth. */
+    private val coin: Currency,
+) {
     /** [gunSlot]: the inventory slot of the gun being edited, so the menu keeps editing that gun. */
     class Holder(val gunSlot: Int) : DisplayOnlyInventoryHolder {
         private lateinit var inventory: Inventory
@@ -66,12 +70,13 @@ internal class PriceGunMenu {
             return
         }
 
-        val currency = mode.currency ?: return
+        val unitId = mode.unit ?: return
+        val unit = coin.unit(unitId).orElse(null) ?: return
         val step = stepSlots[rawSlot]
         if (step != null) {
             val delta = if (shift) step * 10 else step
             val settings = PriceGunSettings.update(player, holder.gunSlot) {
-                it.withPrice(currency, it.price(currency).toLong() + delta)
+                it.withPrice(unit, it.price(unitId).toLong() + delta)
             } ?: return
             PriceGunEffects.playStep(player, delta)
             refresh(view, settings)
@@ -80,7 +85,7 @@ internal class PriceGunMenu {
 
         if (rawSlot in TYPE_SLOTS) {
             player.closeInventory()
-            PriceGunDialog.show(player, holder.gunSlot, currency, back = { open(it, holder.gunSlot) })
+            PriceGunDialog.show(player, holder.gunSlot, mode, unit, back = { open(it, holder.gunSlot) })
         }
     }
 
@@ -98,9 +103,9 @@ internal class PriceGunMenu {
             inventory.setItem(slot, modeButton(settings, option, option == mode))
         }
 
-        val currency = mode.currency ?: return
+        if (mode.unit == null) return
         val priceLine = Component.text("Price: ", NamedTextColor.GRAY)
-            .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW))
+            .append(Component.text(settings.priceText(mode), NamedTextColor.YELLOW))
         for ((slot, step) in stepSlots) {
             val sign = if (step > 0) "+" else "-"
             val small = kotlin.math.abs(step)
@@ -120,7 +125,7 @@ internal class PriceGunMenu {
         }
         val typeField = icon(
             model = INVISIBLE_MODEL,
-            name = Component.text("Set $currency price", NamedTextColor.GOLD),
+            name = Component.text("Set ${mode.label} price", NamedTextColor.GOLD),
             lore = listOf(priceLine, hint("Click", "to type an exact price, per stack or per item")),
         )
         for (slot in TYPE_SLOTS) inventory.setItem(slot, typeField)
@@ -129,10 +134,10 @@ internal class PriceGunMenu {
     private fun modeButton(settings: PriceGunSettings, mode: PriceGunMode, selected: Boolean): ItemStack {
         val lore = buildList {
             add(Component.text(mode.description, NamedTextColor.GRAY))
-            mode.currency?.let { currency ->
+            if (mode.unit != null) {
                 add(
                     Component.text("Price: ", NamedTextColor.GRAY)
-                        .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW)),
+                        .append(Component.text(settings.priceText(mode), NamedTextColor.YELLOW)),
                 )
             }
             add(
@@ -192,9 +197,9 @@ internal class PriceGunMenu {
          * MenuSpell title used. Lock modes draw their own caption, so the title is blank.
          */
         fun title(settings: PriceGunSettings): String {
-            val currency = settings.mode.currency ?: return " "
+            val unit = settings.mode.unit ?: return " "
             val each = if (settings.basis == PriceBasis.EACH) " §eeach" else ""
-            return "<shift:73>§6${settings.price(currency)}$each"
+            return "<shift:73>§6${settings.price(unit)}$each"
         }
     }
 }

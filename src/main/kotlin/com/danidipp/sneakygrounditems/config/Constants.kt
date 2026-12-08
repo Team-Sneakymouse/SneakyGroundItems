@@ -15,7 +15,8 @@ object Constants {
     const val MIN_SELECTION_RADIUS = 0.25
     const val MAX_SELECTION_RADIUS = 1.0
     const val PLOT_SALE_ITEM_LIMIT = 250
-    const val MAX_SELL_PRICE = 10_000_000
+    /** The most a ground item may be sold for, in base units of the economy's coin: 10,000,000 gold, which was the limit when a price was a count of gold. */
+    const val MAX_SELL_PRICE = 25_000_000_000L
     const val MIGRATION_MIN_BLOCK = 4000
     const val MIGRATION_MAX_BLOCK = 6000
     const val MIGRATION_BATCH_SIZE = 8
