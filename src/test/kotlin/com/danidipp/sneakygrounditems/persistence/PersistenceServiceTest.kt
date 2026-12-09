@@ -68,22 +68,6 @@ class PersistenceServiceTest {
     }
 
     @Test
-    fun aBaseAmountFromATestBuildIsReadUntilANewPriceReplacesIt() {
-        val holder = FakePersistentDataHolder()
-        val data = holder.persistentDataContainer
-        data.set(NamespacedKey("sneakygrounditemstest", "ground_item_amount"), PersistentDataType.STRING, "2100")
-
-        assertEquals(StoredPrice.Base(2_100), persistence.getStoredPrice(holder))
-
-        persistence.setPrice(holder, "silver", 42)
-        assertEquals(StoredPrice.Coins("silver", 42), persistence.getStoredPrice(holder))
-        assertEquals(
-            setOf(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), NamespacedKey("sneakygrounditemstest", "ground_item_price")),
-            data.keys,
-        )
-    }
-
-    @Test
     fun clearCommerceDataResetsOptionalMetadata() {
         val holder = FakePersistentDataHolder()
         persistence.setGroundItemState(holder, GroundItemState.PAYMENT)
@@ -91,13 +75,11 @@ class PersistenceServiceTest {
         persistence.setSaleMagicItemId(holder, "copper_ring")
         persistence.setSaleItemAmount(holder, 3)
         persistence.setPartnerUuid(holder, UUID.randomUUID())
-        persistence.setPaidIntoEconomy(holder, true)
 
         persistence.clearCommerceData(holder)
 
         assertEquals(GroundItemState.NORMAL, persistence.getGroundItemState(holder))
         assertNull(persistence.getStoredPrice(holder))
-        assertFalse(persistence.isPaidIntoEconomy(holder))
         assertNull(persistence.getSaleMagicItemId(holder))
         assertNull(persistence.getSaleItemAmount(holder))
         assertNull(persistence.getPartnerUuid(holder))

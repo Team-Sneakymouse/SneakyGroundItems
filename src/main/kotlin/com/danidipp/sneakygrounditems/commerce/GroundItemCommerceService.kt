@@ -16,14 +16,13 @@ import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadata
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
 import com.danidipp.sneakygrounditems.interaction.GroundItemInventoryService
 import com.danidipp.sneakygrounditems.lock.LockService
-import com.danidipp.sneakygrounditems.migration.LegacyPriceService
+import com.danidipp.sneakygrounditems.migration.RetiredPriceLog
 import com.danidipp.sneakygrounditems.model.GroundItemCommandResult
 import com.danidipp.sneakygrounditems.model.GroundItemPolicy
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
-import com.sneakyeconomy.api.Entry
 import com.sneakyeconomy.api.money.Money
 import com.sneakyitems.api.SneakyItemsAPI
 import com.sneakybagofholding.api.BagOfHoldingApi
@@ -36,8 +35,6 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.Damageable
 import org.bukkit.plugin.Plugin
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.logging.Level
 
 internal class GroundItemCommerceService(
     private val plugin: Plugin,
@@ -46,7 +43,7 @@ internal class GroundItemCommerceService(
     private val placementService: PlacementService,
     private val displayService: GroundItemDisplayService,
     private val money: GroundItemMoney,
-    private val legacyPrices: LegacyPriceService,
+    private val retiredPrices: RetiredPriceLog,
     private val metadataService: GroundItemMetadataService,
     private val runtimeState: GroundItemRuntimeStateService,
     private val inventoryService: GroundItemInventoryService,
@@ -108,7 +105,6 @@ internal class GroundItemCommerceService(
     fun markGroundItemForSale(display: ItemDisplay, price: StoredPrice.Coins) {
         persistence.setGroundItemState(display, GroundItemState.SALE)
         persistence.setStoredPrice(display, price)
-        persistence.setPaidIntoEconomy(display, false)
         displayService.prepareSaleDisplay(display)
     }
 
@@ -127,9 +123,10 @@ internal class GroundItemCommerceService(
     }
 
     /**
-     * A purchase. The item is handed over only once the economy has taken the price into the display's account; if
-     * handing it over fails, the price is refunded. Everything up to the hand-over happens on the server thread in
-     * this one call, so a second click on the same item, in the same tick or later, finds it sold.
+     * A purchase. The buyer pays the price into the world account [GroundItemMoney.BUY]; only then does the display
+     * become a payment display holding the price, and the item goes to the buyer (what does not fit drops at their
+     * feet). Everything happens on the server thread in this one call, so a second click on the same item, in the same
+     * tick or later, finds it sold.
      */
     fun handlePurchaseConfirmation(player: Player, displayUuid: UUID) {
         val display = persistence.resolveDisplay(displayUuid)
@@ -167,7 +164,7 @@ internal class GroundItemCommerceService(
                 return
             }
 
-            val paid = money.buy(player.uniqueId, price.money, displayUuid)
+            val paid = money.buy(player.uniqueId, price.money)
             if (!paid.paid()) {
                 val refused = paid.refused()
                 refuse(
@@ -179,15 +176,18 @@ internal class GroundItemCommerceService(
             }
 
             player.closeInventory()
-            completeSalePickup(player, display, price, payment = true, paidWith = paid.entry().orElse(null))
+            completeSalePickup(player, display, price, payment = true)
+            effectsService.playUiSound(player, "lom:buy")
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
     }
 
     /**
-     * A plot member collects a payment display: all of its account goes into the wallet of the character they wear, and
-     * only then does the display go. A display whose money from before the economy is still moving in waits for it.
+     * A plot member collects a payment display: its recorded price is paid from the world account
+     * [GroundItemMoney.COLLECT] into the wallet of the character they wear, and only then does the display go. Paying
+     * and removing happen in this one call on the server thread, under the display's resolution guard, so a second
+     * click, in the same tick or later, finds the display gone. If the economy does not pay, the display stays.
      */
     fun redeemPaymentDisplay(player: Player, display: ItemDisplay) {
         val displayUuid = display.uniqueId
@@ -195,44 +195,38 @@ internal class GroundItemCommerceService(
         if (!runtimeState.tryBeginDisplayResolution(displayUuid)) return
 
         try {
-            if (persistence.getGroundItemState(display) != GroundItemState.PAYMENT) return
+            val isPayment = persistence.getGroundItemState(display) == GroundItemState.PAYMENT
             val stored = persistence.getStoredPrice(display)
-            if (money.isRetired(stored)) {
-                legacyPrices.seen(display)
+            if (isPayment && money.isRetired(stored)) {
+                retiredPrices.seen(display)
                 player.sendMessage("This payment is in a coin the economy does not know and cannot be collected")
                 return
             }
-            val salePrice = money.coins(stored)
+            val salePrice = stored as? StoredPrice.Coins
             val amount = money.price(stored)
-            if (salePrice == null || amount == null) {
+            if (!isPayment || salePrice == null || amount == null) {
                 player.sendMessage("This payment item is invalid")
                 return
             }
             if (!money.running()) {
-                player.sendMessage("The economy is unavailable right now; try again in a moment")
-                return
-            }
-            if (legacyPrices.isMoving(display)) {
-                legacyPrices.seen(display)
-                player.sendMessage("This payment is still being counted; try again in a moment")
+                notCollected(player, display, "The economy is unavailable right now; try again in a moment", "the economy is not running")
                 return
             }
             if (!money.wearsCharacter(player.uniqueId)) {
-                player.sendMessage("You have to play a character to collect this")
+                notCollected(player, display, "You have to play a character to collect this", "they wear no character")
                 return
             }
 
-            val held = try {
-                money.held(displayUuid)
-            } catch (notHere: IllegalStateException) {
-                player.sendMessage("The economy is unavailable right now; try again in a moment")
-                return
-            }
-            if (held.isPositive) {
-                val posted = money.collect(player.uniqueId, displayUuid, held)
+            if (amount.isPositive) {
+                val posted = try {
+                    money.collect(player.uniqueId, amount)
+                } catch (failed: IllegalStateException) {
+                    notCollected(player, display, "The economy is unavailable right now; try again in a moment", failed.toString())
+                    return
+                }
                 if (!posted.ok()) {
                     effectsService.playUiSound(player, "lom:failwrong")
-                    player.sendMessage(GroundItemMoney.refusal(posted))
+                    notCollected(player, display, GroundItemMoney.refusal(posted), posted.toString())
                     return
                 }
             }
@@ -242,21 +236,27 @@ internal class GroundItemCommerceService(
             }
             displayService.removeDisplay(display)
             effectsService.playUiSound(player, "lom:buy")
-            player.sendMessage(buildRedeemPaymentMessage(display, SalePrice(salePrice, amount), held))
+            player.sendMessage(buildRedeemPaymentMessage(display, salePrice))
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
+    }
+
+    /** A collection the economy did not pay: the display stays, the collector is told why, and it is logged. */
+    private fun notCollected(player: Player, display: ItemDisplay, message: String, why: String) {
+        player.sendMessage(message)
+        plugin.logger.warning("${player.name} could not collect payment display ${display.uniqueId} at ${display.location}: $why; it stays")
     }
 
     /** The price of a sale item; null after telling the player why it cannot be bought. */
     private fun salePrice(player: Player, display: ItemDisplay): SalePrice? {
         val stored = persistence.getStoredPrice(display)
         if (persistence.getGroundItemState(display) == GroundItemState.SALE && money.isRetired(stored)) {
-            legacyPrices.seen(display)
+            retiredPrices.seen(display)
             player.sendMessage("This item is priced in a coin the economy does not know and cannot be bought")
             return null
         }
-        val coins = money.coins(stored)
+        val coins = stored as? StoredPrice.Coins
         val amount = money.price(stored)
         if (persistence.getGroundItemState(display) != GroundItemState.SALE || coins == null || amount == null) {
             player.sendMessage("This item is no longer for sale")
@@ -430,104 +430,46 @@ internal class GroundItemCommerceService(
     }
 
     /**
-     * Hands a sale item to the player. [payment] says whether they paid: a plot member picks up for free and the display
-     * goes; a buyer's display becomes a payment display whose account already holds the price ([paidWith] is the
-     * charge's entry, absent for a price of zero). If nothing of the item could be put into the inventory, the charge
-     * is refunded and the item stays for sale. Once the buyer holds any of it the sale stands, whatever fails after.
+     * Hands a sale item to the player, as before the economy. [payment] says whether they paid: a plot member picks up
+     * for free and the display goes; a buyer's display first becomes a payment display holding the price. Then the item
+     * goes into the player's inventory and what does not fit drops at their feet.
      */
-    private fun completeSalePickup(player: Player, display: ItemDisplay, price: SalePrice, payment: Boolean, paidWith: Entry? = null) {
+    private fun completeSalePickup(player: Player, display: ItemDisplay, price: SalePrice, payment: Boolean) {
         val stack = display.itemStack.clone()
         val pickupLocation = display.location.clone()
 
-        if (!payment) {
-            displayService.removeDisplay(display)
-            giveOrDrop(player, stack)
-            auditService.logPickup(player, pickupLocation, stack)
-            return
-        }
-
-        val leftovers = try {
-            inventoryService.giveCollectedItem(player, stack)
-        } catch (failed: RuntimeException) {
-            plugin.logger.log(Level.WARNING, "Could not hand ground item ${display.uniqueId} to ${player.name}; refunding the purchase", failed)
-            refund(player, paidWith)
-            return
-        }
-        // The buyer holds the item from here on and the price is in the display's account: no refund, and the item
-        // must not stay for sale.
-        try {
-            for (item in leftovers) player.world.dropItemNaturally(player.location, item)
-        } catch (failed: RuntimeException) {
-            plugin.logger.log(Level.SEVERE, "Could not drop what ${player.name} could not carry of ground item ${display.uniqueId}; those items are lost", failed)
-        }
-        try {
-            markSold(display, stack, price.coins)
-        } catch (failed: RuntimeException) {
-            plugin.logger.log(Level.SEVERE, "Could not mark sold ground item ${display.uniqueId} as a payment display; removing it, its money stays in ${money.account(display.uniqueId)}", failed)
+        if (payment) {
+            convertDisplayToPayment(display, price.coins)
+        } else {
             displayService.removeDisplay(display)
         }
-        try {
-            if (display.isValid) showAsPayment(display, price.coins)
-        } catch (failed: RuntimeException) {
-            plugin.logger.log(Level.WARNING, "Sold ground item ${display.uniqueId} is a payment display but still looks like the item", failed)
-        }
 
-        auditService.logPickup(player, pickupLocation, stack)
-        effectsService.playUiSound(player, "lom:buy")
-        player.sendMessage(
-            Component.text("You bought ", NamedTextColor.YELLOW)
-                .append(stack.displayName())
-                .append(Component.text(" for ", NamedTextColor.YELLOW))
-                .append(Component.text(PriceFormat.coins(price.coins.unit, price.coins.count), NamedTextColor.GOLD)),
-        )
-    }
-
-    private fun giveOrDrop(player: Player, stack: ItemStack) {
         for (item in inventoryService.giveCollectedItem(player, stack)) {
             player.world.dropItemNaturally(player.location, item)
         }
-    }
 
-    /** Gives a purchase back; the buyer hears how it went if they are still online when the economy answers. */
-    private fun refund(player: Player, payment: Entry?) {
-        player.sendMessage(Component.text("The item could not be handed over; your money is being returned", NamedTextColor.RED))
-        if (payment == null) return
-        val buyer = player.uniqueId
-        val answer = try {
-            money.refund(payment)
-        } catch (failed: RuntimeException) {
-            CompletableFuture.failedFuture(failed)
-        }
-        answer.whenComplete { posted, error ->
-            val online = Bukkit.getPlayer(buyer)
-            if (posted != null && posted.ok()) {
-                online?.sendMessage(Component.text("Your money was returned", NamedTextColor.YELLOW))
-            } else {
-                plugin.logger.warning("Could not refund ground-item purchase ${payment.id()} of $buyer: ${error ?: posted}")
-                val why = posted?.let(GroundItemMoney::refusal) ?: "an error"
-                online?.sendMessage(Component.text("Your money could not be returned ($why); tell an admin", NamedTextColor.RED))
-            }
+        auditService.logPickup(player, pickupLocation, stack)
+
+        if (payment) {
+            player.sendMessage(
+                Component.text("You bought ", NamedTextColor.YELLOW)
+                    .append(stack.displayName())
+                    .append(Component.text(" for ", NamedTextColor.YELLOW))
+                    .append(Component.text(PriceFormat.coins(price.coins.unit, price.coins.count), NamedTextColor.GOLD)),
+            )
         }
     }
 
-    /**
-     * Records on the display that it was sold: from here on it is a payment display, whatever it looks like. It keeps
-     * the price as the seller set it, and says that its buyer paid into its account, so its money is never moved in as
-     * if it were from before the economy.
-     */
-    private fun markSold(display: ItemDisplay, originalStack: ItemStack, price: StoredPrice.Coins) {
-        // the mark first: a payment display must never exist without it, or its price would be moved in a second time
-        persistence.setPaidIntoEconomy(display, true)
+    /** Turns a sold display into a payment display: the look of its coin, and the price as the seller set it. */
+    private fun convertDisplayToPayment(display: ItemDisplay, price: StoredPrice.Coins) {
+        val originalStack = display.itemStack.clone()
+
+        display.setItemStack(paymentItem(CoinModels.forUnit(price.unit)))
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))
         persistence.setSaleItemAmount(display, originalStack.amount)
-    }
-
-    /** Gives a payment display the look of the coin its price was set in. */
-    private fun showAsPayment(display: ItemDisplay, price: StoredPrice.Coins) {
-        display.setItemStack(paymentItem(CoinModels.forUnit(price.unit)))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
         displayService.ensureDisplayFace(display)
     }
 
@@ -586,11 +528,11 @@ internal class GroundItemCommerceService(
             .build()
     }
 
-    /** "You gained 100 Penny ...": the price as it was set, unless the account paid out something else. */
-    private fun buildRedeemPaymentMessage(display: ItemDisplay, price: SalePrice, collected: Money): Component {
+    /** "You gained 100 Penny ...": the price as the seller set it. */
+    private fun buildRedeemPaymentMessage(display: ItemDisplay, price: StoredPrice.Coins): Component {
         val soldMagicItemId = persistence.getSaleMagicItemId(display)
         val soldAmount = persistence.getSaleItemAmount(display)
-        val gained = if (collected == price.money) PriceFormat.coins(price.coins.unit, price.coins.count) else PriceFormat.money(collected)
+        val gained = PriceFormat.coins(price.unit, price.count)
         val message = Component.text("You gained ", NamedTextColor.YELLOW)
             .append(Component.text(gained, NamedTextColor.GOLD))
 

@@ -2,7 +2,6 @@ package com.danidipp.sneakygrounditems.bootstrap
 
 import com.danidipp.sneakygrounditems.SneakyGroundItems
 import com.danidipp.sneakygrounditems.command.Command
-import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.display.labels.GroundItemLabels
 import com.danidipp.sneakygrounditems.interaction.GroundItemChunkListener
 import com.danidipp.sneakygrounditems.interaction.GroundItemInteractionListener
@@ -19,15 +18,9 @@ internal class GroundItemPluginBootstrap(
         val context = GroundItemPluginContext.create(plugin)
 
         context.displayService.processLoadedChunks()
-        // Payment displays from before the economy move their money in once the account type's accounts are in memory.
-        context.money.register().whenComplete { _, error ->
-            if (error != null) {
-                plugin.logger.log(java.util.logging.Level.SEVERE, "Could not register ${GroundItemMoney.TYPE} with the economy", error)
-            } else if (plugin.isEnabled) {
-                for (world in Bukkit.getWorlds()) {
-                    for (chunk in world.loadedChunks) context.legacyPrices.seen(chunk.entities.asList())
-                }
-            }
+        // Items priced in diamond or mythril are logged as they are seen.
+        for (world in Bukkit.getWorlds()) {
+            for (chunk in world.loadedChunks) context.retiredPrices.seen(chunk.entities.asList())
         }
 
         plugin.lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
@@ -46,7 +39,7 @@ internal class GroundItemPluginBootstrap(
 
         Bukkit.getPluginManager().registerEvents(GroundItemInteractionListener(context.interactionService), plugin)
         Bukkit.getPluginManager().registerEvents(GroundItemInventoryListener(context.commerceService), plugin)
-        Bukkit.getPluginManager().registerEvents(GroundItemChunkListener(context.displayService, context.legacyPrices), plugin)
+        Bukkit.getPluginManager().registerEvents(GroundItemChunkListener(context.displayService, context.retiredPrices), plugin)
         val labels = GroundItemLabels.create(plugin, context.persistence, context.placementService, context.money, plugin.probe)
         labels.start()
 

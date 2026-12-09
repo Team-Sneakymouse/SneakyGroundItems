@@ -285,9 +285,9 @@ private class BukkitLabelEnvironment(
         var built = false
         val label = labels.get(item.uniqueId, inputs, tick) {
             built = true
-            // Priced in diamond or mythril: no label, and LegacyPriceService has logged it.
+            // Priced in diamond or mythril: no label, and RetiredPriceLog has logged it.
             if (state != GroundItemState.STOLEN && money.isRetired(price)) null
-            else derive(item, state, showoff, money.coins(price), face)
+            else derive(item, state, showoff, price as? StoredPrice.Coins, face)
         }
         if (!built) probe?.count("labels.reused")
         return label

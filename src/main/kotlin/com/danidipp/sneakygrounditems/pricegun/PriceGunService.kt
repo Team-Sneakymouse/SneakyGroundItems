@@ -147,7 +147,7 @@ internal class PriceGunService(
      * be read or is in a coin the gun has no mode for.
      */
     private fun sample(player: Player, gunSlot: Int, display: ItemDisplay): Boolean {
-        val price = money.coins(persistence.getStoredPrice(display)) ?: return false
+        val price = persistence.getStoredPrice(display) as? StoredPrice.Coins ?: return false
         val mode = PriceGunMode.forUnit(price.unit) ?: return false
         val amount = display.itemStack.amount
         val stored = PriceGunSettings.update(player, gunSlot) { it.withMode(mode).copySale(price.unit, price.count, amount) }

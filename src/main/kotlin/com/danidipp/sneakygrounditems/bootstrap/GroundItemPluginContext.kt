@@ -15,7 +15,7 @@ import com.danidipp.sneakygrounditems.interaction.GroundItemInventoryService
 import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.migration.GroundItemMigrationService
-import com.danidipp.sneakygrounditems.migration.LegacyPriceService
+import com.danidipp.sneakygrounditems.migration.RetiredPriceLog
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.sneakyeconomy.api.SneakyEconomy
@@ -33,7 +33,7 @@ internal data class GroundItemPluginContext(
     val displayService: GroundItemDisplayService,
     val migrationService: GroundItemMigrationService,
     val money: GroundItemMoney,
-    val legacyPrices: LegacyPriceService,
+    val retiredPrices: RetiredPriceLog,
     val commerceService: GroundItemCommerceService,
     val theftService: GroundItemTheftService,
     val interactionService: GroundItemInteractionService,
@@ -56,7 +56,7 @@ internal data class GroundItemPluginContext(
             val migrationService = GroundItemMigrationService(plugin, persistence)
             val coin = SneakyEconomy.currencies().currency(COIN).orElseThrow { IllegalStateException("the economy has no currency $COIN") }
             val money = GroundItemMoney(SneakyEconomy.books(), SneakyEconomy.counter(), coin)
-            val legacyPrices = LegacyPriceService(plugin.logger, persistence, money)
+            val retiredPrices = RetiredPriceLog(plugin.logger, persistence, money)
             val commerceService = GroundItemCommerceService(
                 plugin = plugin,
                 persistence = persistence,
@@ -64,7 +64,7 @@ internal data class GroundItemPluginContext(
                 placementService = placementService,
                 displayService = displayService,
                 money = money,
-                legacyPrices = legacyPrices,
+                retiredPrices = retiredPrices,
                 metadataService = metadataService,
                 runtimeState = runtimeState,
                 inventoryService = inventoryService,
@@ -109,7 +109,7 @@ internal data class GroundItemPluginContext(
                 displayService = displayService,
                 migrationService = migrationService,
                 money = money,
-                legacyPrices = legacyPrices,
+                retiredPrices = retiredPrices,
                 commerceService = commerceService,
                 theftService = theftService,
                 interactionService = interactionService,

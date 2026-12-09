@@ -37,7 +37,7 @@ class GroundItemDisplayLifecycleTest {
         persistence.setPartnerUuid(item, text.uniqueId)
         persistence.setPartnerUuid(text, item.uniqueId)
         persistence.setGroundItemState(item, GroundItemState.STOLEN)
-        persistence.setSaleSnapshot(item, SaleSnapshot("bread", 3, StoredPrice.Base(25_000), Vector3f(0.8f)))
+        persistence.setSaleSnapshot(item, SaleSnapshot("bread", 3, StoredPrice.Coins("gold", 10), Vector3f(0.8f)))
         persistence.setPermanentLock(item)
         persistence.setCreatorName(item, "Dani")
         persistence.setFace(item, BlockFace.NORTH)
@@ -64,7 +64,7 @@ class GroundItemDisplayLifecycleTest {
         persistence.setStoredPrice(legacyPayment, StoredPrice.Coins("silver", 5))
         val legacyStolen = commerceDisplay(persistence, look, GroundItemState.STOLEN, model = null)
         val currentPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, CoinModels.GOLD)
-        persistence.setStoredPrice(currentPayment, StoredPrice.Base(25_000))
+        persistence.setStoredPrice(currentPayment, StoredPrice.Coins("gold", 10))
 
         service(persistence, look).processEntities(listOf(legacyPayment, legacyStolen, currentPayment))
 

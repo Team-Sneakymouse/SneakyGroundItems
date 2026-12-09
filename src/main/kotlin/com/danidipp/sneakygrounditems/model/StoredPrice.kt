@@ -8,7 +8,4 @@ internal sealed interface StoredPrice {
      * is written, before the economy and since.
      */
     data class Coins(val unit: String, val count: Long) : StoredPrice
-
-    /** Base units of the economy's coin (`ground_item_amount` alone), written only by test builds of the economy branch. Read, never written for a new price. */
-    data class Base(val amount: Long) : StoredPrice
 }
