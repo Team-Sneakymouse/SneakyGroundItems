@@ -1,11 +1,12 @@
 package com.danidipp.sneakygrounditems.display
 
-import com.danidipp.sneakygrounditems.commerce.Currency
+import com.danidipp.sneakygrounditems.commerce.CoinModels
 import com.danidipp.sneakygrounditems.commerce.GroundItemTheftService
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.SaleSnapshot
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
 import com.danidipp.sneakygrounditems.testutil.testPlugin
@@ -36,7 +37,7 @@ class GroundItemDisplayLifecycleTest {
         persistence.setPartnerUuid(item, text.uniqueId)
         persistence.setPartnerUuid(text, item.uniqueId)
         persistence.setGroundItemState(item, GroundItemState.STOLEN)
-        persistence.setSaleSnapshot(item, SaleSnapshot("bread", 3, Currency.GOLD, 10, Vector3f(0.8f)))
+        persistence.setSaleSnapshot(item, SaleSnapshot("bread", 3, StoredPrice.Coins("gold", 10), Vector3f(0.8f)))
         persistence.setPermanentLock(item)
         persistence.setCreatorName(item, "Dani")
         persistence.setFace(item, BlockFace.NORTH)
@@ -60,18 +61,18 @@ class GroundItemDisplayLifecycleTest {
         val persistence = PersistenceService(testPlugin())
         val look = FakeLook()
         val legacyPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, model = null)
-        persistence.setCurrency(legacyPayment, Currency.SILVER)
+        persistence.setStoredPrice(legacyPayment, StoredPrice.Coins("silver", 5))
         val legacyStolen = commerceDisplay(persistence, look, GroundItemState.STOLEN, model = null)
-        val currentPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, Currency.GOLD.itemModel)
-        persistence.setCurrency(currentPayment, Currency.GOLD)
+        val currentPayment = commerceDisplay(persistence, look, GroundItemState.PAYMENT, CoinModels.GOLD)
+        persistence.setStoredPrice(currentPayment, StoredPrice.Coins("gold", 10))
 
         service(persistence, look).processEntities(listOf(legacyPayment, legacyStolen, currentPayment))
 
-        verify(legacyPayment).setItemStack(look.created.getValue(Currency.SILVER.itemModel))
+        verify(legacyPayment).setItemStack(look.created.getValue(CoinModels.SILVER))
         verify(legacyStolen).setItemStack(look.created.getValue(GroundItemTheftService.STOLEN_ITEM_NOTICE_MODEL))
         verify(currentPayment, never()).setItemStack(any())
         assertEquals(GroundItemState.PAYMENT, persistence.getGroundItemState(legacyPayment))
-        assertEquals(Currency.SILVER, persistence.getCurrency(legacyPayment))
+        assertEquals(StoredPrice.Coins("silver", 5), persistence.getStoredPrice(legacyPayment))
     }
 
     private fun service(persistence: PersistenceService, look: DisplayLook) = GroundItemDisplayService(

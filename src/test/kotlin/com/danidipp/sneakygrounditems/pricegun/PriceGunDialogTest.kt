@@ -1,6 +1,5 @@
 package com.danidipp.sneakygrounditems.pricegun
 
-import com.danidipp.sneakygrounditems.config.Constants
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -42,15 +41,13 @@ class PriceGunDialogTest {
         assertEquals(500, PriceGunDialog.parsePrice("500 gold"))
         assertEquals(1_500, PriceGunDialog.parsePrice("1.5k Silver"))
         assertEquals(20, PriceGunDialog.parsePrice("20 pennies"))
-        assertEquals(5, PriceGunDialog.parsePrice("5 mythril"))
-        assertEquals(2_000_000, PriceGunDialog.parsePrice("2m mythril"))
     }
 
     @Test
     fun `caps at the sell limit`() {
-        assertEquals(Constants.MAX_SELL_PRICE, PriceGunDialog.parsePrice("9999999999999"))
-        assertEquals(Constants.MAX_SELL_PRICE, PriceGunDialog.parsePrice("3b"))
-        assertEquals(Constants.MAX_SELL_PRICE, PriceGunDialog.parsePrice("999999999999999999999999k"))
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("9999999999999"))
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("3b"))
+        assertEquals(10_000_000, PriceGunDialog.parsePrice("999999999999999999999999k"))
     }
 
     @Test

@@ -19,7 +19,8 @@ dependencies:
       load: BEFORE
       required: true
       join-classpath: true
-    SneakyVariables:
+    # Buying a ground item and collecting its payment go through the economy (commerce/GroundItemMoney.kt).
+    SneakyEconomy:
       load: BEFORE
       required: true
       join-classpath: true

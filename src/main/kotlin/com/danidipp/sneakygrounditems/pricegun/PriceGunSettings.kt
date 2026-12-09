@@ -1,7 +1,6 @@
 package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.config.Constants
-import com.danidipp.sneakygrounditems.commerce.Currency
 import com.danidipp.sneakygrounditems.commerce.PriceFormat
 import com.sneakyitems.api.SneakyItemsAPI
 import org.bukkit.NamespacedKey
@@ -10,45 +9,53 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
 
 /**
- * A Price Gun's mode, price per currency, and whether that price is for the whole stack or each item ([basis]). Stored on the gun itself (per-copy PDC, kept by SneakyItems rebuilds),
- * so handing a gun to someone hands over its settings. A gun without them uses the defaults.
+ * A Price Gun's mode, a price for each unit it types prices in (a count of gold, silver or pennies), and whether that
+ * price is for the whole stack or each item ([basis]). A shot sells for a count of the mode's unit, which the sale keeps
+ * as it is. Stored on the gun itself (per-copy PDC, kept by SneakyItems rebuilds), so handing
+ * a gun to someone hands over its settings. A gun without them uses the defaults.
  */
 internal data class PriceGunSettings(
     val mode: PriceGunMode = PriceGunMode.GOLD,
-    val prices: Map<Currency, Int> = emptyMap(),
+    /** By unit id. */
+    val prices: Map<String, Int> = emptyMap(),
     val basis: PriceBasis = PriceBasis.STACK,
 ) {
-    fun price(currency: Currency): Int = prices[currency] ?: DEFAULT_PRICE
+    fun price(unitId: String): Int = prices[unitId] ?: DEFAULT_PRICE
 
-    /** What a shot charges for a stack of [amount]: the price itself, or the price times [amount] when it is per item. */
-    fun saleTotal(currency: Currency, amount: Int): Long =
-        if (basis == PriceBasis.EACH) price(currency).toLong() * amount.coerceAtLeast(1) else price(currency).toLong()
+    /** What a shot charges for a stack of [amount], as a count of [unitId]: the price, times [amount] when it is per item. */
+    fun saleCount(unitId: String, amount: Int): Long {
+        val stack = price(unitId).toLong()
+        return if (basis == PriceBasis.EACH) stack * amount.coerceAtLeast(1) else stack
+    }
 
-    /** The price as the gun shows it: `5 Gold`, or `5 Gold each` when it is per item. */
-    fun priceText(currency: Currency): String =
-        "${PriceFormat.format(price(currency))} $currency" + if (basis == PriceBasis.EACH) " each" else ""
+    /** The price as the gun shows it: `5 Gold`, or `5 Gold each` when it is per item. Empty for a lock mode. */
+    fun priceText(mode: PriceGunMode): String {
+        val unit = mode.unit ?: return ""
+        return "${PriceFormat.format(price(unit))} ${mode.label}" + if (basis == PriceBasis.EACH) " each" else ""
+    }
 
     fun withMode(mode: PriceGunMode) = copy(mode = mode)
 
     fun withBasis(basis: PriceBasis) = copy(basis = basis)
 
     /**
-     * Takes the price of a sale of [amount] items for [total]. A per-item gun takes the price of one item when the
-     * total divides evenly; otherwise it takes the total and switches to per stack, so a shot reproduces it exactly.
+     * Takes the price of a sale of [amount] items for [total] of [unitId], in that same unit. A per-item gun takes the
+     * price of one item when the total divides evenly; otherwise it takes the total and switches to per stack, so a shot
+     * reproduces it exactly.
      */
-    fun copySale(currency: Currency, total: Int, amount: Int): PriceGunSettings {
+    fun copySale(unitId: String, total: Long, amount: Int): PriceGunSettings {
         val count = amount.coerceAtLeast(1)
-        return if (basis == PriceBasis.EACH && total % count == 0) withPrice(currency, (total / count).toLong())
-        else withBasis(PriceBasis.STACK).withPrice(currency, total.toLong())
+        return if (basis == PriceBasis.EACH && total % count == 0L) withPrice(unitId, total / count)
+        else withBasis(PriceBasis.STACK).withPrice(unitId, total)
     }
 
-    fun withPrice(currency: Currency, price: Long) = copy(prices = prices + (currency to clampPrice(price)))
+    fun withPrice(unitId: String, count: Long) = copy(prices = prices + (unitId to clampPrice(count)))
 
     /** Writes these settings onto [gun]; returns false when the stack can't hold data. */
     fun writeTo(gun: ItemStack): Boolean = gun.editPersistentDataContainer { pdc ->
         pdc.set(MODE_KEY, PersistentDataType.STRING, mode.id)
         pdc.set(BASIS_KEY, PersistentDataType.STRING, basis.id)
-        for ((currency, price) in prices) pdc.set(priceKey(currency), PersistentDataType.INTEGER, price)
+        for ((unit, price) in prices) pdc.set(priceKey(unit), PersistentDataType.INTEGER, price)
     }
 
     companion object {
@@ -57,13 +64,13 @@ internal data class PriceGunSettings(
         val MODE_KEY = NamespacedKey("sneakygrounditems", "pricegun_mode")
         val BASIS_KEY = NamespacedKey("sneakygrounditems", "pricegun_basis")
 
-        fun priceKey(currency: Currency) = NamespacedKey("sneakygrounditems", "pricegun_price_${currency.id}")
+        fun priceKey(unitId: String) = NamespacedKey("sneakygrounditems", "pricegun_price_$unitId")
 
         fun of(gun: ItemStack): PriceGunSettings {
             val pdc = gun.persistentDataContainer
             val mode = pdc.get(MODE_KEY, PersistentDataType.STRING)?.let(PriceGunMode::fromId) ?: PriceGunMode.GOLD
-            val prices = PriceGunMode.entries.mapNotNull { it.currency }.mapNotNull { currency ->
-                pdc.get(priceKey(currency), PersistentDataType.INTEGER)?.let { currency to clampPrice(it.toLong()) }
+            val prices = PriceGunMode.entries.mapNotNull { it.unit }.mapNotNull { unit ->
+                pdc.get(priceKey(unit), PersistentDataType.INTEGER)?.let { unit to clampPrice(it.toLong()) }
             }.toMap()
             val basis = pdc.get(BASIS_KEY, PersistentDataType.STRING)?.let(PriceBasis::fromId) ?: PriceBasis.STACK
             return PriceGunSettings(mode, prices, basis)
@@ -104,7 +111,7 @@ internal data class PriceGunSettings(
             gun.lore(PriceGunLore.build(definitionLore, settings))
         }
 
-        /** Sale prices start at 1 and stop at the sell limit. */
-        fun clampPrice(price: Long): Int = price.coerceIn(MIN_PRICE.toLong(), Constants.MAX_SELL_PRICE.toLong()).toInt()
+        /** Sale prices start at 1 of a unit and stop at the sell limit of that unit. */
+        fun clampPrice(count: Long): Int = count.coerceIn(MIN_PRICE.toLong(), Constants.MAX_SELL_PRICE.toLong()).toInt()
     }
 }

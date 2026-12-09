@@ -24,7 +24,23 @@ class PriceFormatTest {
         assertEquals("999", PriceFormat.format(999))
     }
 
-    @Test fun eachPriceRoundsToOneDecimalAndGroupsThousands() {
+    private val coin = FakeEconomy.COIN
+
+    @Test fun moneyShowsEachUnitItHasLargestFirst() {
+        assertEquals("1 Gold, 3 Silver, 1 Penny", PriceFormat.money(coin.amount(2_651)))
+        assertEquals("10m Gold", PriceFormat.money(coin.amount(25_000_000_000)))
+        assertEquals("2 Pennies", PriceFormat.money(coin.amount(2)))
+        assertEquals("0 Pennies", PriceFormat.money(coin.zero()))
+    }
+
+    @Test fun aPriceReadsInTheCoinItWasSetIn() {
+        assertEquals("100 Penny", PriceFormat.coins("penny", 100))
+        assertEquals("50 Silver", PriceFormat.coins("silver", 50))
+        assertEquals("1.5m Gold", PriceFormat.coins("gold", 1_500_000))
+        assertEquals("5 Diamond", PriceFormat.coins("diamond", 5))
+    }
+
+    @Test fun eachPriceIsACountOfTheSameCoinRoundedToOneDecimal() {
         assertEquals("3.3", PriceFormat.formatEach(10, 3))
         assertEquals("500k", PriceFormat.formatEach(1_000_000, 2))
         assertEquals("1,234.5", PriceFormat.formatEach(2_469, 2))

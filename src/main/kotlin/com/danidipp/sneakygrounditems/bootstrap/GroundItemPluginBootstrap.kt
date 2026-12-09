@@ -18,6 +18,10 @@ internal class GroundItemPluginBootstrap(
         val context = GroundItemPluginContext.create(plugin)
 
         context.displayService.processLoadedChunks()
+        // Items priced in diamond or mythril are logged as they are seen.
+        for (world in Bukkit.getWorlds()) {
+            for (chunk in world.loadedChunks) context.retiredPrices.seen(chunk.entities.asList())
+        }
 
         plugin.lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
             event.registrar().register(
@@ -35,8 +39,8 @@ internal class GroundItemPluginBootstrap(
 
         Bukkit.getPluginManager().registerEvents(GroundItemInteractionListener(context.interactionService), plugin)
         Bukkit.getPluginManager().registerEvents(GroundItemInventoryListener(context.commerceService), plugin)
-        Bukkit.getPluginManager().registerEvents(GroundItemChunkListener(context.displayService), plugin)
-        val labels = GroundItemLabels.create(plugin, context.persistence, context.placementService, plugin.probe)
+        Bukkit.getPluginManager().registerEvents(GroundItemChunkListener(context.displayService, context.retiredPrices), plugin)
+        val labels = GroundItemLabels.create(plugin, context.persistence, context.placementService, context.money, plugin.probe)
         labels.start()
 
         val priceGun = PriceGunService(
@@ -45,6 +49,7 @@ internal class GroundItemPluginBootstrap(
             lookupService = context.lookupService,
             commerceService = context.commerceService,
             lockService = context.lockService,
+            money = context.money,
         )
         Bukkit.getPluginManager().registerEvents(PriceGunListener(plugin, priceGun), plugin)
         priceGun.start()

@@ -21,10 +21,10 @@ internal object PriceGunLore {
         val mode = settings.mode
         return buildList {
             add(Component.text("Mode: ", NamedTextColor.GRAY).append(Component.text(mode.label, mode.color)))
-            mode.currency?.let { currency ->
+            if (mode.unit != null) {
                 add(
                     Component.text("Price: ", NamedTextColor.GRAY)
-                        .append(Component.text(settings.priceText(currency), NamedTextColor.YELLOW)),
+                        .append(Component.text(settings.priceText(mode), NamedTextColor.YELLOW)),
                 )
             }
         }.map { it.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) }

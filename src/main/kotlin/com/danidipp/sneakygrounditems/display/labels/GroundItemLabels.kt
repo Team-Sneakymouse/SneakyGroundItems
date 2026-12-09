@@ -1,6 +1,7 @@
 package com.danidipp.sneakygrounditems.display.labels
 
-import com.danidipp.sneakygrounditems.commerce.Currency
+import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.display.PlacementService
 import com.danidipp.sneakygrounditems.integration.Probe
 import com.danidipp.sneakygrounditems.display.labels.packet.PaperLabelPackets
@@ -161,8 +162,9 @@ internal class GroundItemLabels(
         const val REFRESH_TICKS = 10
         private const val MAX_CREATIONS_PER_TICK = 64
 
-        fun create(plugin: Plugin, persistence: PersistenceService, placement: PlacementService, probe: Probe? = null) =
-            GroundItemLabels(BukkitLabelEnvironment(plugin, persistence, placement, probe), PaperLabelPackets(plugin), probe)
+        /** [money] reads a stored price as its coin and count; an item priced in a unit the economy does not know has no label. */
+        fun create(plugin: Plugin, persistence: PersistenceService, placement: PlacementService, money: GroundItemMoney, probe: Probe? = null) =
+            GroundItemLabels(BukkitLabelEnvironment(plugin, persistence, placement, money, probe), PaperLabelPackets(plugin), probe)
     }
 }
 
@@ -171,6 +173,7 @@ private class BukkitLabelEnvironment(
     private val plugin: Plugin,
     private val persistence: PersistenceService,
     private val placement: PlacementService,
+    private val money: GroundItemMoney,
     private val probe: Probe?,
 ) : LabelEnvironment {
     /** What a label is built from. The stack counts by instance: setting an item's stack always stores a new one. */
@@ -178,8 +181,7 @@ private class BukkitLabelEnvironment(
         val stack: SameInstance,
         val state: GroundItemState,
         val showoff: Boolean,
-        val currency: Currency?,
-        val price: Int?,
+        val price: StoredPrice?,
         val face: BlockFace?,
     )
 
@@ -277,14 +279,15 @@ private class BukkitLabelEnvironment(
      * without the copy [ItemDisplay.getItemStack] makes; only its identity is kept.
      */
     private fun label(item: ItemDisplay, state: GroundItemState, showoff: Boolean): GroundItemLabel? {
-        val currency = persistence.getCurrency(item)
-        val price = persistence.getPrice(item)
+        val price = persistence.getStoredPrice(item)
         val face = persistence.getFace(item)
-        val inputs = LabelInputs(SameInstance((item as CraftItemDisplay).handle.itemStack), state, showoff, currency, price, face)
+        val inputs = LabelInputs(SameInstance((item as CraftItemDisplay).handle.itemStack), state, showoff, price, face)
         var built = false
         val label = labels.get(item.uniqueId, inputs, tick) {
             built = true
-            derive(item, state, showoff, currency, price, face)
+            // Priced in diamond or mythril: no label, and RetiredPriceLog has logged it.
+            if (state != GroundItemState.STOLEN && money.isRetired(price)) null
+            else derive(item, state, showoff, price as? StoredPrice.Coins, face)
         }
         if (!built) probe?.count("labels.reused")
         return label
@@ -295,14 +298,13 @@ private class BukkitLabelEnvironment(
         item: ItemDisplay,
         state: GroundItemState,
         showoff: Boolean,
-        currency: Currency?,
-        price: Int?,
+        price: StoredPrice.Coins?,
         face: BlockFace?,
     ): GroundItemLabel? {
         val deriveStarted = probe?.start() ?: 0L
         val label = try {
             val stack = item.itemStack
-            GroundItemLabel.derive(state, stack.displayName(), stack.amount, currency, price, face ?: placement.deriveFace(item), showoff)
+            GroundItemLabel.derive(state, stack.displayName(), stack.amount, price, face ?: placement.deriveFace(item), showoff)
         } finally {
             if (deriveStarted != 0L) probe?.end("labels.derive", deriveStarted)
         }

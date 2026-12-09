@@ -15,6 +15,7 @@ object Constants {
     const val MIN_SELECTION_RADIUS = 0.25
     const val MAX_SELECTION_RADIUS = 1.0
     const val PLOT_SALE_ITEM_LIMIT = 250
+    /** The most a Price Gun may price a sale at, as a count of the unit the price is set in: 10,000,000 gold, silver or pennies. */
     const val MAX_SELL_PRICE = 10_000_000
     const val MIGRATION_MIN_BLOCK = 4000
     const val MIGRATION_MAX_BLOCK = 6000

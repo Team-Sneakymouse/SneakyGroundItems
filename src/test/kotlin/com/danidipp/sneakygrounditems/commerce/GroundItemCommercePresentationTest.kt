@@ -6,14 +6,21 @@ import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditSer
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.*
 import com.danidipp.sneakygrounditems.lock.LockService
+import com.danidipp.sneakygrounditems.migration.RetiredPriceLog
 import com.danidipp.sneakygrounditems.model.GroundItemState
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
+import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
+import com.sneakyeconomy.api.Account
+import com.sneakyeconomy.api.Posted
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
 import org.bukkit.Location
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.ItemDisplay
@@ -24,89 +31,322 @@ import org.joml.Quaternionf
 import org.joml.Vector3f
 import org.mockito.Mockito.*
 import java.util.UUID
+import java.util.logging.Logger
 import kotlin.test.*
 
-/** Real transaction entry points and real PDC, with no label module running at all. */
+/** Buying and collecting through the economy (an in-memory stand-in), with real PDC and no label module running. */
 class GroundItemCommercePresentationTest {
-    @Test fun purchaseCreatesPaymentAndDeliversOnceWithoutPresentationOrRefund() {
+    private val buyAccount = Account.world(GroundItemMoney.BUY)
+    private val collectAccount = Account.world(GroundItemMoney.COLLECT)
+
+    @Test fun aPurchaseChargesCashThenTheWornWalletIntoTheBuyAccountNeverTheBankAndThenHandsOverTheItem() {
         val f = Fixture()
-        mockStatic(Bukkit::class.java).use { bukkit ->
-            bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(f.id) }.thenReturn(f.display)
-            f.commerce.handlePurchaseConfirmation(f.player, f.id)
-        }
+        f.economy.cash[f.buyer] = 20_000
+        f.economy.set(f.buyerWallet, 10_000)
+        f.economy.set(Account.bank(f.buyer), 1_000_000)
+
+        f.buy()
+
+        assertEquals(25_000, f.economy.get(buyAccount))
+        assertEquals(0, f.economy.cash[f.buyer])
+        assertEquals(5_000, f.economy.get(f.buyerWallet))
+        assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
+        val charge = f.economy.charges.single()
+        assertTrue(charge.first().isEmpty() && charge.coins() && charge.wallet(), "cash and the wallet pay, nothing named first")
+        assertEquals(buyAccount, charge.to())
+        assertEquals(GroundItemMoney.BUY, charge.reason())
         assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
-        assertEquals(10, f.persistence.getPrice(f.display))
-        assertEquals(Currency.GOLD, f.persistence.getCurrency(f.display))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
         assertEquals("bread", f.persistence.getSaleMagicItemId(f.display))
         assertEquals(3, f.persistence.getSaleItemAmount(f.display))
         assertSame(f.payment, f.stack)
-        assertEquals(1, f.paymentCreations)
+        assertEquals(listOf(CoinModels.GOLD), f.paymentModels)
         verify(f.inventory, times(1)).giveCollectedItem(f.player, f.original)
-        verify(f.bank, times(1)).withdraw(f.player, Currency.GOLD, 10)
-        verify(f.bank, never()).deposit(f.player, Currency.GOLD, 10)
         verify(f.display, never()).remove()
         assertFalse(f.runtime.isResolutionPending(f.id))
     }
 
-    @Test fun insufficientFundsStillRejectThePurchaseWithoutChangingTheItem() {
+    @Test fun aSaleSetInPenniesChargesItsPenniesCashFirstAndIsShownAndCollectedInPennies() {
         val f = Fixture()
-        doReturn(0.0).`when`(f.bank).getBalance(f.player, Currency.GOLD)
-        mockStatic(Bukkit::class.java).use { bukkit ->
-            bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(f.id) }.thenReturn(f.display)
-            f.commerce.handlePurchaseConfirmation(f.player, f.id)
+        f.persistence.setPrice(f.display, "penny", 100)
+        f.economy.cash[f.buyer] = 40
+        f.economy.set(f.buyerWallet, 1_000)
+        f.economy.set(Account.bank(f.buyer), 1_000_000)
+
+        f.buy()
+
+        assertEquals(100, f.economy.get(buyAccount))
+        assertEquals(0, f.economy.cash[f.buyer])
+        assertEquals(940, f.economy.get(f.buyerWallet))
+        assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
+        assertEquals(StoredPrice.Coins("penny", 100), f.persistence.getStoredPrice(f.display))
+        assertEquals(listOf(CoinModels.PENNY), f.paymentModels)
+        verify(f.player).sendMessage(
+            Component.text("You bought ", NamedTextColor.YELLOW)
+                .append(Component.text("Bread"))
+                .append(Component.text(" for ", NamedTextColor.YELLOW))
+                .append(Component.text("100 Penny", NamedTextColor.GOLD)),
+        )
+
+        f.persistence.setSaleMagicItemId(f.display, null)
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(100, f.economy.get(f.collectorWallet))
+        verify(f.collector).sendMessage(
+            Component.text("You gained ", NamedTextColor.YELLOW).append(Component.text("100 Penny", NamedTextColor.GOLD)),
+        )
+        verify(f.display).remove()
+    }
+
+    @Test fun aSaleSetInSilverChargesItsCountTimesTheValueOfSilverCashFirst() {
+        val f = Fixture()
+        f.persistence.setPrice(f.display, "silver", 3)
+        f.economy.cash[f.buyer] = 100
+        f.economy.set(f.buyerWallet, 1_000)
+        f.economy.set(Account.bank(f.buyer), 1_000_000)
+
+        f.buy()
+
+        assertEquals(150, f.economy.get(buyAccount))
+        assertEquals(0, f.economy.cash[f.buyer])
+        assertEquals(950, f.economy.get(f.buyerWallet))
+        assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
+        assertEquals(StoredPrice.Coins("silver", 3), f.persistence.getStoredPrice(f.display))
+        assertEquals(listOf(CoinModels.SILVER), f.paymentModels)
+    }
+
+    @Test fun aSalePriceStopsAtTenMillionOfTheCoinItIsSetIn() {
+        val f = Fixture()
+        for (unit in listOf("penny", "silver", "gold")) {
+            val result = f.commerce.sellGroundItem(f.player, f.display, StoredPrice.Coins(unit, 10_000_001))
+            assertFalse(result.success)
+            assertEquals(Component.text("Sell price cannot exceed 10m"), result.message)
         }
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
+    }
+
+    @Test fun aBuyerWhoCannotPayGetsNothingAndTheBankIsNotTouched() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 100)
+        f.economy.set(Account.bank(f.buyer), 1_000_000)
+
+        f.buy()
+
+        assertStillForSale(f)
+        assertEquals(100, f.economy.get(f.buyerWallet))
+        assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
+        verify(f.player).sendMessage(Component.text("You need 9 Gold, 48 Silver more to buy this", NamedTextColor.RED))
+    }
+
+    @Test fun aChargeTheEconomyRefusesHandsOverNothingAndIsToldToTheBuyer() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.economy.refuseWith = Posted.Full(buyAccount, FakeEconomy.COIN.amount(1))
+
+        f.buy()
+
+        assertStillForSale(f)
+        assertEquals(30_000, f.economy.get(f.buyerWallet))
+        verify(f.player).sendMessage(Component.text(GroundItemMoney.refusal(f.economy.refuseWith!!), NamedTextColor.RED))
+    }
+
+    @Test fun aPlayerWithoutACharacterIsNeverCharged() {
+        val f = Fixture()
+        f.economy.wearing.clear()
+
+        f.buy()
+
+        assertTrue(f.economy.charges.isEmpty())
+        assertStillForSale(f)
+    }
+
+    @Test fun whatDoesNotFitTheBuyersInventoryDropsAtTheirFeetAndThePurchaseStands() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        val extra = mock(ItemStack::class.java)
+        doReturn(listOf(extra)).`when`(f.inventory).giveCollectedItem(f.player, f.original)
+
+        f.buy()
+
+        verify(f.world).dropItemNaturally(f.playerLocation, extra)
+        assertEquals(25_000, f.economy.get(buyAccount))
+        assertEquals(5_000, f.economy.get(f.buyerWallet))
+        assertTrue(f.economy.refunded.isEmpty())
+        assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
+    }
+
+    @Test fun aPlotMemberPicksUpForFree() {
+        val f = Fixture()
+        doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
+
+        f.buy()
+
+        assertTrue(f.economy.charges.isEmpty())
+        verify(f.display).remove()
+        verify(f.inventory).giveCollectedItem(f.player, f.original)
+    }
+
+    @Test fun aSecondClickOnASoldItemFindsItSold() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 60_000)
+
+        f.buy()
+        f.buy()
+
+        assertEquals(1, f.economy.charges.size)
+        assertEquals(35_000, f.economy.get(f.buyerWallet))
+        verify(f.inventory, times(1)).giveCollectedItem(f.player, f.original)
+    }
+
+    @Test fun collectingPaysExactlyTheRecordedPriceFromTheCollectAccountIntoTheCollectorsWalletAndThenRemovesTheDisplay() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.buy()
+        f.persistence.setSaleMagicItemId(f.display, null) // nothing to put back up for sale
+        f.persistence.setPrice(f.display, "silver", 7) // the price on the display is what is paid out
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(350, f.economy.get(f.collectorWallet))
+        assertEquals(-350, f.economy.get(collectAccount))
+        assertEquals(GroundItemMoney.COLLECT, f.economy.journal.last().reason())
+        verify(f.display).remove()
+    }
+
+    @Test fun aPaymentDisplayFromBeforeTheEconomyIsCollectedLikeANewOne() {
+        val f = Fixture()
+        f.persistence.setGroundItemState(f.display, GroundItemState.PAYMENT)
+        f.persistence.setStoredPrice(f.display, StoredPrice.Coins("silver", 30))
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(1_500, f.economy.get(f.collectorWallet))
+        assertEquals(1, f.economy.journal.size)
+        verify(f.display).remove()
+    }
+
+    @Test fun aSecondCollectionOfTheSameDisplayPaysNothing() {
+        val f = Fixture()
+        f.persistence.setGroundItemState(f.display, GroundItemState.PAYMENT)
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet))
+        assertEquals(1, f.economy.journal.size)
+    }
+
+    @Test fun aRefusedCollectionKeepsTheDisplayAndALaterOnePaysOnce() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.buy()
+        f.persistence.setSaleMagicItemId(f.display, null)
+        f.economy.refuseWith = Posted.Away(f.collectorWallet)
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(0, f.economy.get(f.collectorWallet))
+        verify(f.display, never()).remove()
+        assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
+        verify(f.collector).sendMessage(GroundItemMoney.refusal(Posted.Away(f.collectorWallet)))
+        assertFalse(f.runtime.isResolutionPending(f.id))
+
+        f.economy.refuseWith = null
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet))
+        verify(f.display).remove()
+    }
+
+    @Test fun aCollectorWithoutACharacterIsToldAndTheDisplayStays() {
+        val f = Fixture()
+        f.persistence.setGroundItemState(f.display, GroundItemState.PAYMENT)
+        f.economy.wearing.remove(f.collectorId)
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertTrue(f.economy.journal.isEmpty())
+        verify(f.display, never()).remove()
+        verify(f.collector).sendMessage("You have to play a character to collect this")
+    }
+
+    @Test fun anOldSaleDisplayThatIsNotBoughtKeepsItsPriceAsItWas() {
+        val f = Fixture()
+        val before = f.display.persistentDataContainer.snapshot()
+        f.economy.set(f.buyerWallet, 100)
+
+        f.buy()
+
+        assertEquals(before, f.display.persistentDataContainer.snapshot())
+    }
+
+    @Test fun aSaleInDiamondStaysInTheWorldAndCannotBeBought() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 1_000_000)
+        f.persistence.setStoredPrice(f.display, StoredPrice.Coins("diamond", 5))
+
+        f.buy()
+
+        assertTrue(f.economy.charges.isEmpty())
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
+        assertEquals(StoredPrice.Coins("diamond", 5), f.persistence.getStoredPrice(f.display))
+    }
+
+    private fun assertStillForSale(f: Fixture) {
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         assertSame(f.original, f.stack)
-        assertEquals(0, f.paymentCreations)
+        assertEquals(0, f.economy.get(buyAccount))
+        assertTrue(f.paymentModels.isEmpty())
         verifyNoInteractions(f.inventory)
-        verify(f.bank, never()).withdraw(f.player, Currency.GOLD, 10)
         assertFalse(f.runtime.isResolutionPending(f.id))
-    }
-
-    @Test fun invalidSaleDataStillFailsBusinessValidation() {
-        val f = Fixture()
-        f.persistence.setPrice(f.display, null)
-        mockStatic(Bukkit::class.java).use { bukkit ->
-            bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(f.id) }.thenReturn(f.display)
-            f.commerce.handlePurchaseConfirmation(f.player, f.id)
-        }
-        assertEquals(GroundItemState.NORMAL, f.persistence.getGroundItemState(f.display))
-        assertEquals(0, f.paymentCreations)
-        verifyNoInteractions(f.bank, f.inventory)
-        assertFalse(f.runtime.isResolutionPending(f.id))
-    }
-
-    @Test fun saleCanBeCommittedWithoutAnyWorldTextEntity() {
-        val f = Fixture()
-        f.commerce.markGroundItemForSale(f.display, 25, Currency.SILVER)
-        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
-        assertEquals(25, f.persistence.getPrice(f.display))
-        assertEquals(Currency.SILVER, f.persistence.getCurrency(f.display))
-        verifyNoInteractions(f.world) // In particular, no text spawn or entity lookup.
     }
 
     private class Fixture {
         val id = UUID(0, 50)
+        val buyer = UUID(1, 1)
+        val collectorId = UUID(1, 2)
+        val buyerWallet = Account.wallet(UUID(2, 1))
+        val collectorWallet = Account.wallet(UUID(2, 2))
         val player = mock(Player::class.java)
+        val collector = mock(Player::class.java)
         val display = mock(ItemDisplay::class.java)
         val world = mock(World::class.java)
+        val playerLocation = Location(world, 5.0, 0.0, 5.0)
         val original = mock(ItemStack::class.java)
         val payment = mock(ItemStack::class.java)
         var stack = original
         val persistence = PersistenceService(testPlugin())
         val runtime = GroundItemRuntimeStateService()
-        val bank = mock(BankService::class.java)
+        val economy = FakeEconomy()
+        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
         val inventory = mock(GroundItemInventoryService::class.java)
-        var paymentCreations = 0
+        val locks = mock(LockService::class.java)
+        val paymentModels = mutableListOf<NamespacedKey>()
+        var removed = false
         val commerce: GroundItemCommerceService
 
+        fun buy() {
+            mockStatic(Bukkit::class.java).use { bukkit ->
+                bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(id) }.thenReturn(display)
+                commerce.handlePurchaseConfirmation(player, id)
+            }
+        }
+
         init {
+            economy.online(buyer, UUID.fromString(buyerWallet.key()))
+            economy.online(collectorId, UUID.fromString(collectorWallet.key()))
+            doReturn(buyer).`when`(player).uniqueId
+            doReturn(world).`when`(player).world
+            doReturn(playerLocation).`when`(player).location
+            doReturn(collectorId).`when`(collector).uniqueId
             val placement = mock(PlacementService::class.java)
-            val locks = mock(LockService::class.java)
             val metadata = mock(GroundItemMetadataService::class.java)
             val transform = Transformation(Vector3f(), Quaternionf(), Vector3f(0.5f), Quaternionf())
             doReturn(FakePersistentDataContainer()).`when`(display).persistentDataContainer
             doReturn(id).`when`(display).uniqueId
+            doAnswer { !removed }.`when`(display).isValid
+            doAnswer { removed = true; null }.`when`(display).remove()
             doReturn(Location(world, 0.0, 0.0, 0.0)).`when`(display).location
             doReturn(transform).`when`(display).transformation
             doAnswer { stack }.`when`(display).itemStack
@@ -119,21 +359,21 @@ class GroundItemCommercePresentationTest {
             doReturn(0.5f).`when`(placement).scaleForStack(original)
             doReturn(0.5f).`when`(placement).minimumScaleForStack(original)
             doReturn(transform).`when`(placement).rescaleTransformation(transform, 0.5f)
-            doReturn(100.0).`when`(bank).getBalance(player, Currency.GOLD)
-            doReturn(true).`when`(bank).withdraw(player, Currency.GOLD, 10)
             doReturn(emptyList<ItemStack>()).`when`(inventory).giveCollectedItem(player, original)
+            doReturn(true).`when`(locks).isPlotMember(collector, Location(world, 0.0, 0.0, 0.0))
             persistence.tagDisplay(display)
             persistence.setGroundItemState(display, GroundItemState.SALE)
-            persistence.setCurrency(display, Currency.GOLD)
-            persistence.setPrice(display, 10)
+            persistence.setPrice(display, "gold", 10)
             persistence.setFace(display, BlockFace.UP)
+            val displayService = GroundItemDisplayService(persistence, locks, placement, metadata)
             commerce = GroundItemCommerceService(
-                testPlugin(), persistence, locks, placement,
-                GroundItemDisplayService(persistence, locks, placement, metadata), bank, metadata,
+                testPlugin(), persistence, locks, placement, displayService, money,
+                RetiredPriceLog(Logger.getLogger("test"), persistence, money), metadata,
                 runtime, inventory,
                 mock(GroundItemEffectsService::class.java), mock(GroundItemAuditService::class.java),
-                { paymentCreations++; payment },
+                { paymentModels += it; payment },
             )
         }
+
     }
 }

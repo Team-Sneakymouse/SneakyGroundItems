@@ -53,9 +53,8 @@ dependencies {
     compileOnly("io.github.team-sneakymouse:sneakyitems:2026.11.18-8682c12c983d") {
         isTransitive = false
     }
-    compileOnly("io.github.team-sneakymouse:sneakyvariables:2026.11.17-8fcaabc393e3") {
-        isTransitive = false
-    }
+    // Buying a ground item and collecting its payment go through SneakyEconomy (a required plugin; its jar carries the contract)
+    compileOnly("io.github.team-sneakymouse:sneakyeconomy-api:2026.12.08-309b0fb5c3e3")
     compileOnly("io.github.team-sneakymouse:magicspells:2026.10.15-f0a44ae377a3") {
         isTransitive = false
     }
