@@ -89,8 +89,7 @@ internal class GroundItemDisplayService(
     private fun expectedCommerceModel(display: ItemDisplay): NamespacedKey? = when (persistence.getGroundItemState(display)) {
         GroundItemState.PAYMENT -> when (val price = persistence.getStoredPrice(display)) {
             is StoredPrice.Coins -> CoinModels.forUnit(price.unit)
-            // A test build's payment already shows the coin of its largest unit.
-            else -> if (CoinModels.isCoin(displayLook.modelOf(display.itemStack))) null else CoinModels.GOLD
+            else -> null
         }
         GroundItemState.STOLEN -> GroundItemTheftService.STOLEN_ITEM_NOTICE_MODEL
         else -> null

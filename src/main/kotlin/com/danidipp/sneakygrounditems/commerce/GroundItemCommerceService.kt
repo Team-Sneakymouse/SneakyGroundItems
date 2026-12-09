@@ -231,10 +231,14 @@ internal class GroundItemCommerceService(
                 }
             }
 
-            if (plotSaleItemLimitFailure(display) == null) {
-                restoreSoldItemForSale(player, display, salePrice)
+            try {
+                if (plotSaleItemLimitFailure(display) == null) {
+                    restoreSoldItemForSale(player, display, salePrice)
+                }
+            } finally {
+                // paid: this display must not be collected a second time, also when putting the item back up failed
+                displayService.removeDisplay(display)
             }
-            displayService.removeDisplay(display)
             effectsService.playUiSound(player, "lom:buy")
             player.sendMessage(buildRedeemPaymentMessage(display, salePrice))
         } finally {
