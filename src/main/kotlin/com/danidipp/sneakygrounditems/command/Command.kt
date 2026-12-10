@@ -265,7 +265,8 @@ internal class Command(
     }
 
     private fun isLocked(display: ItemDisplay): Boolean {
-        return persistence.getGroundItemState(display) == GroundItemState.PAYMENT ||
+        val state = persistence.getGroundItemState(display)
+        return state == GroundItemState.PAYMENT || state == GroundItemState.SOLD_OUT ||
             lockService.getLockMode(display) != LockService.LockMode.NONE
     }
 
@@ -273,6 +274,7 @@ internal class Command(
         val suffixes = buildList {
             if (isSellable(display)) add("(sellable)")
             if (persistence.getGroundItemState(display) == GroundItemState.STOLEN) add("(stolen)")
+            if (persistence.getGroundItemState(display) == GroundItemState.SOLD_OUT) add("(sold out)")
             if (isLocked(display)) add("(locked)")
         }
         return if (suffixes.isEmpty()) "" else " ${suffixes.joinToString(" ")}"

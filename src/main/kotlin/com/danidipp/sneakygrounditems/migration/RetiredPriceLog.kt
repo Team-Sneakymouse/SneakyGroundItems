@@ -12,6 +12,7 @@ import java.util.logging.Logger
 /**
  * Logs, once per server run, each sale, payment or stolen item priced in diamond or mythril as it is seen (chunk load).
  * The economy does not know those units, so such an item cannot be bought or collected; it stays as it is.
+ * SOLD OUT signs are left out: they hold no money.
  */
 internal class RetiredPriceLog(
     private val logger: Logger,
@@ -28,7 +29,8 @@ internal class RetiredPriceLog(
 
     fun seen(display: ItemDisplay) {
         val state = persistence.getGroundItemState(display)
-        if (state == GroundItemState.NORMAL) return
+        // A SOLD OUT sign holds no money and is never bought or collected; clicking one in such a coin takes it down.
+        if (state == GroundItemState.NORMAL || state == GroundItemState.SOLD_OUT) return
         val stored = persistence.getStoredPrice(display) as? StoredPrice.Coins ?: return
         if (!money.isRetired(stored) || !logged.add(display.uniqueId)) return
         logger.warning(

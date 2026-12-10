@@ -1,6 +1,7 @@
 package com.danidipp.sneakygrounditems.display
 
 import com.danidipp.sneakygrounditems.commerce.CoinModels
+import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
 import com.danidipp.sneakygrounditems.commerce.GroundItemTheftService
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
@@ -50,7 +51,7 @@ internal class GroundItemDisplayService(
                     when (persistence.getGroundItemState(entity)) {
                         GroundItemState.NORMAL -> normalizeDisplay(entity)
                         GroundItemState.SALE -> prepareSaleDisplay(entity)
-                        GroundItemState.PAYMENT, GroundItemState.STOLEN -> {
+                        GroundItemState.PAYMENT, GroundItemState.STOLEN, GroundItemState.SOLD_OUT -> {
                             refreshCommerceLook(entity)
                             ensureDisplayFace(entity)
                         }
@@ -92,6 +93,7 @@ internal class GroundItemDisplayService(
             else -> null
         }
         GroundItemState.STOLEN -> GroundItemTheftService.STOLEN_ITEM_NOTICE_MODEL
+        GroundItemState.SOLD_OUT -> GroundItemCommerceService.SOLD_OUT_SIGN_MODEL
         else -> null
     }
 

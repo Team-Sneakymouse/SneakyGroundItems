@@ -38,7 +38,8 @@ class RetiredPriceLogTest {
         val payment = display(UUID(0, 5), GroundItemState.PAYMENT, StoredPrice.Coins("diamond", 2))
         val sale = display(UUID(0, 7), GroundItemState.SALE, StoredPrice.Coins("mythril", 1))
         val gold = display(UUID(0, 8), GroundItemState.PAYMENT, StoredPrice.Coins("gold", 1))
-        val displays = listOf(payment, sale, gold)
+        val sign = display(UUID(0, 9), GroundItemState.SOLD_OUT, StoredPrice.Coins("diamond", 2)) // holds no money
+        val displays = listOf(payment, sale, gold, sign)
         val before = displays.map { it.persistentDataContainer.snapshot() }
 
         log.seen(displays)

@@ -11,6 +11,7 @@ class GroundItemPolicyTest {
         assertTrue(GroundItemPolicy.canSell(GroundItemState.SALE))
         assertFalse(GroundItemPolicy.canSell(GroundItemState.PAYMENT))
         assertFalse(GroundItemPolicy.canSell(GroundItemState.STOLEN))
+        assertFalse(GroundItemPolicy.canSell(GroundItemState.SOLD_OUT))
     }
 
     @Test
@@ -37,5 +38,14 @@ class GroundItemPolicyTest {
         assertTrue(GroundItemPolicy.occupiesSaleSlot(GroundItemState.STOLEN))
         assertFalse(GroundItemPolicy.occupiesSaleSlot(GroundItemState.NORMAL))
         assertFalse(GroundItemPolicy.occupiesSaleSlot(GroundItemState.PAYMENT))
+        assertFalse(GroundItemPolicy.occupiesSaleSlot(GroundItemState.SOLD_OUT))
+    }
+
+    @Test
+    fun onlyARestockedSaleThatCouldNotGoBackUpLeavesASoldOutSign() {
+        assertTrue(GroundItemPolicy.leavesSoldOutSign(restockedNow = false, wasRestocked = true))
+        assertFalse(GroundItemPolicy.leavesSoldOutSign(restockedNow = true, wasRestocked = true))
+        assertFalse(GroundItemPolicy.leavesSoldOutSign(restockedNow = false, wasRestocked = false))
+        assertFalse(GroundItemPolicy.leavesSoldOutSign(restockedNow = true, wasRestocked = false))
     }
 }
