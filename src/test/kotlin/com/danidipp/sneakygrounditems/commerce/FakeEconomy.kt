@@ -197,10 +197,30 @@ internal class FakeEconomy : Books, Counter {
         post(Transfer.of(reason, from, home(player, amount.currency()).orElseThrow(), amount).by(player))
 
     override fun quote(charge: Charge): Counter.Quote = TODO()
+
+    override fun shortfall(charge: Charge): Optional<Counter.Shortfall> {
+        val player = charge.player()
+        val carried = cash[player] ?: 0
+        val inWallet = get(Account.wallet(worn(player)))
+        val have = (if (charge.coins()) carried else 0) + (if (charge.wallet()) inWallet else 0)
+        val missing = charge.price().amount() - have
+        if (missing <= 0) return Optional.empty()
+        return Optional.of(
+            Counter.Shortfall(
+                charge.price(), COIN.amount(missing),
+                if (charge.coins()) Optional.of(COIN.amount(carried)) else Optional.empty(),
+                if (charge.wallet()) Optional.of(COIN.amount(inWallet)) else Optional.empty(),
+                Optional.of(COIN.amount(get(Account.bank(player)))),
+            ),
+        )
+    }
     override fun payCoins(player: UUID, amount: Money, from: Account, reason: String): Posted = TODO()
     override fun issue(amount: Money, from: Account, reason: String): Counter.Issued = TODO()
     override fun issue(items: Map<String, Int>, from: Account, reason: String): Counter.Issued = TODO()
     override fun retire(items: Map<String, Int>, to: Account, reason: String): Posted = TODO()
+    override fun issue(by: UUID, amount: Money, from: Account, reason: String): Counter.Issued = TODO()
+    override fun issue(by: UUID, items: Map<String, Int>, from: Account, reason: String): Counter.Issued = TODO()
+    override fun retire(by: UUID, items: Map<String, Int>, to: Account, reason: String): Posted = TODO()
     override fun takeCash(player: UUID, items: Map<String, Int>, to: Account, reason: String): Counter.Paid = TODO()
 
     override fun balanceLater(account: Account, currency: Currency): CompletableFuture<Money> = TODO()

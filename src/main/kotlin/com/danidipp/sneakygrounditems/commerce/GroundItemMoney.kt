@@ -8,6 +8,7 @@ import com.sneakyeconomy.api.Counter
 import com.sneakyeconomy.api.Posted
 import com.sneakyeconomy.api.money.Currency
 import com.sneakyeconomy.api.money.Money
+import java.util.Optional
 import java.util.UUID
 
 /**
@@ -44,8 +45,12 @@ internal class GroundItemMoney(
     fun isRetired(stored: StoredPrice?): Boolean = stored is StoredPrice.Coins && coin.unit(stored.unit).isEmpty
 
     /** The buyer pays [price] into the world account [BUY]: carried cash first, then the worn character's wallet, never the bank. */
-    fun buy(buyer: UUID, price: Money): Counter.Paid =
-        counter.charge(Charge.of(buyer, price, Account.world(BUY), BUY))
+    fun buy(buyer: UUID, price: Money): Counter.Paid = counter.charge(buyCharge(buyer, price))
+
+    /** What the buyer lacks for [price], asked with the charge [buy] makes. */
+    fun shortfall(buyer: UUID, price: Money): Optional<Counter.Shortfall> = counter.shortfall(buyCharge(buyer, price))
+
+    private fun buyCharge(buyer: UUID, price: Money): Charge = Charge.of(buyer, price, Account.world(BUY), BUY)
 
     /** Pays [amount] from the world account [COLLECT] into the wallet of the character the collector wears. */
     fun collect(collector: UUID, amount: Money): Posted = counter.pay(collector, amount, Account.world(COLLECT), COLLECT)

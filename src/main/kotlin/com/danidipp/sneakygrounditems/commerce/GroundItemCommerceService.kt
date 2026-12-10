@@ -23,6 +23,7 @@ import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
+import com.sneakyeconomy.api.ShortfallText
 import com.sneakyeconomy.api.money.Money
 import com.sneakyitems.api.SneakyItemsAPI
 import com.sneakybagofholding.api.BagOfHoldingApi
@@ -167,11 +168,14 @@ internal class GroundItemCommerceService(
             val paid = money.buy(player.uniqueId, price.money)
             if (!paid.paid()) {
                 val refused = paid.refused()
-                refuse(
-                    player,
-                    if (refused.isPresent) GroundItemMoney.refusal(refused.get())
-                    else "You need ${PriceFormat.money(paid.missing())} more to buy this",
-                )
+                if (refused.isPresent) {
+                    refuse(player, GroundItemMoney.refusal(refused.get()))
+                } else {
+                    val lines = money.shortfall(player.uniqueId, price.money)
+                        .map { ShortfallText.lines(it) }
+                        .orElseGet { listOf(Component.text("You need ${PriceFormat.money(paid.missing())} more to buy this")) }
+                    refuse(player, lines.map { it.color(NamedTextColor.RED) })
+                }
                 return
             }
 
@@ -382,9 +386,11 @@ internal class GroundItemCommerceService(
 
     private fun refuse(player: Player, message: String) = refuse(player, Component.text(message, NamedTextColor.RED))
 
-    private fun refuse(player: Player, message: Component) {
+    private fun refuse(player: Player, message: Component) = refuse(player, listOf(message))
+
+    private fun refuse(player: Player, lines: List<Component>) {
         effectsService.playUiSound(player, "lom:failwrong")
-        player.sendMessage(message)
+        lines.forEach { player.sendMessage(it) }
     }
 
     /**
@@ -651,13 +657,14 @@ internal class GroundItemCommerceService(
             .build()
     }
 
-    /** "You gained 100 Penny ...": the price as the seller set it. */
+    /** "You gained 100 Penny into your wallet ...": the price as the seller set it. */
     private fun buildRedeemPaymentMessage(display: ItemDisplay, price: StoredPrice.Coins): Component {
         val soldMagicItemId = persistence.getSaleMagicItemId(display)
         val soldAmount = persistence.getSaleItemAmount(display)
         val gained = PriceFormat.coins(price.unit, price.count)
         val message = Component.text("You gained ", NamedTextColor.YELLOW)
             .append(Component.text(gained, NamedTextColor.GOLD))
+            .append(Component.text(" into your wallet", NamedTextColor.YELLOW))
 
         if (soldMagicItemId == null || soldAmount == null) {
             return message

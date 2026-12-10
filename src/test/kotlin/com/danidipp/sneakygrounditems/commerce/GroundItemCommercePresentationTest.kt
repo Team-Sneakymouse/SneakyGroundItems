@@ -15,7 +15,10 @@ import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
 import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import com.sneakyeconomy.api.Account
+import com.sneakyeconomy.api.Counter
+import com.sneakyeconomy.api.ShortfallText
 import com.sneakyeconomy.api.Posted
+import java.util.Optional
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -95,7 +98,8 @@ class GroundItemCommercePresentationTest {
 
         assertEquals(100, f.economy.get(f.collectorWallet))
         verify(f.collector).sendMessage(
-            Component.text("You gained ", NamedTextColor.YELLOW).append(Component.text("100 Penny", NamedTextColor.GOLD)),
+            Component.text("You gained ", NamedTextColor.YELLOW).append(Component.text("100 Penny", NamedTextColor.GOLD))
+                .append(Component.text(" into your wallet", NamedTextColor.YELLOW)),
         )
         verify(f.display).remove()
     }
@@ -137,7 +141,14 @@ class GroundItemCommercePresentationTest {
         assertStillForSale(f)
         assertEquals(100, f.economy.get(f.buyerWallet))
         assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
-        verify(f.player).sendMessage(Component.text("You need 9 Gold, 48 Silver more to buy this", NamedTextColor.RED))
+        val shortfall = Counter.Shortfall(
+            FakeEconomy.COIN.amount(25_000), FakeEconomy.COIN.amount(24_900),
+            Optional.of(FakeEconomy.COIN.zero()), Optional.of(FakeEconomy.COIN.amount(100)),
+            Optional.of(FakeEconomy.COIN.amount(1_000_000)),
+        )
+        val lines = ShortfallText.lines(shortfall)
+        assertEquals(3, lines.size)
+        for (line in lines) verify(f.player).sendMessage(line.color(NamedTextColor.RED))
     }
 
     @Test fun aChargeTheEconomyRefusesHandsOverNothingAndIsToldToTheBuyer() {
