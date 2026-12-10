@@ -231,16 +231,99 @@ internal class GroundItemCommerceService(
                 }
             }
 
+            var restocked = false
+            var soldOut = false
             try {
                 if (plotSaleItemLimitFailure(display) == null) {
-                    restoreSoldItemForSale(player, display, salePrice)
+                    restocked = restoreSoldItemForSale(player, display, salePrice)
                 }
             } finally {
-                // paid: this display must not be collected a second time, also when putting the item back up failed
-                displayService.removeDisplay(display)
+                // paid: this display must not be collected a second time, also when putting the item back up failed.
+                // A sale that was restocked before and could not be this time leaves a SOLD OUT sign in its place.
+                soldOut = !restocked && persistence.isRestocked(display) && convertPaymentToSoldOut(display)
+                if (!soldOut) displayService.removeDisplay(display)
             }
             effectsService.playUiSound(player, "lom:buy")
             player.sendMessage(buildRedeemPaymentMessage(display, salePrice))
+            if (soldOut) {
+                player.sendMessage(
+                    Component.text("You're out of stock, so a SOLD OUT sign holds its spot. Click it with the item in your inventory to put it back up, or shift-click it with an empty hand to take it down.", NamedTextColor.GRAY),
+                )
+            }
+        } finally {
+            runtimeState.finishDisplayResolution(displayUuid)
+        }
+    }
+
+    /**
+     * Turns a collected payment display into a SOLD OUT sign. It keeps the sold item's id, amount, price and face, so
+     * the sign can put the same listing back up later. False when that failed; the caller then removes the display.
+     */
+    private fun convertPaymentToSoldOut(display: ItemDisplay): Boolean {
+        if (!display.isValid) return false
+        if (persistence.getSaleMagicItemId(display) == null || persistence.getSaleItemAmount(display) == null) return false
+        return try {
+            display.setItemStack(paymentItem(SOLD_OUT_SIGN_MODEL))
+            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE)
+            persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
+            displayService.ensureDisplayFace(display)
+            true
+        } catch (failed: RuntimeException) {
+            plugin.logger.warning("Could not leave a SOLD OUT sign for ${display.uniqueId} at ${display.location}: $failed")
+            false
+        }
+    }
+
+    /**
+     * A plot member clicks a SOLD OUT sign. Shift with an empty hand takes it down; otherwise the listing goes back up
+     * for its old price when they carry the item (inventory or Bag of Holding) and the plot has room.
+     */
+    fun handleSoldOutSign(player: Player, display: ItemDisplay) {
+        val displayUuid = display.uniqueId
+        if (!display.isValid) return
+        if (!runtimeState.tryBeginDisplayResolution(displayUuid)) return
+
+        try {
+            if (persistence.getGroundItemState(display) != GroundItemState.SOLD_OUT) return
+
+            if (player.isSneaking && player.inventory.itemInMainHand.isEmpty) {
+                displayService.removeDisplay(display)
+                effectsService.playUiSound(player, "lom:sfx.clothingunequip")
+                player.sendMessage(Component.text("You took down the SOLD OUT sign", NamedTextColor.YELLOW))
+                return
+            }
+
+            val price = persistence.getStoredPrice(display) as? StoredPrice.Coins
+            val magicItemId = persistence.getSaleMagicItemId(display)
+            val amount = persistence.getSaleItemAmount(display)
+            if (price == null || magicItemId == null || amount == null || money.isRetired(price)) {
+                displayService.removeDisplay(display)
+                player.sendMessage("This SOLD OUT sign had nothing left to restock, so it was taken down")
+                return
+            }
+
+            plotSaleItemLimitFailure(display)?.let {
+                refuse(player, it)
+                return
+            }
+
+            if (!restoreSoldItemForSale(player, display, price)) {
+                val itemName = SneakyItemsAPI.getItemStack(magicItemId)?.displayName() ?: Component.text(magicItemId)
+                refuse(
+                    player,
+                    Component.text("You need ${amount}x ", NamedTextColor.RED)
+                        .append(itemName)
+                        .append(Component.text(" to restock this", NamedTextColor.RED)),
+                )
+                return
+            }
+
+            displayService.removeDisplay(display)
+            effectsService.playNearbySound(player.location, "lom:sfx.pricegun")
+            player.sendMessage(
+                Component.text("Restocked for ", NamedTextColor.YELLOW)
+                    .append(Component.text(PriceFormat.coins(price.unit, price.count), NamedTextColor.GOLD)),
+            )
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
@@ -270,15 +353,22 @@ internal class GroundItemCommerceService(
         return SalePrice(coins, amount)
     }
 
-    private fun refuse(player: Player, message: String) {
+    private fun refuse(player: Player, message: String) = refuse(player, Component.text(message, NamedTextColor.RED))
+
+    private fun refuse(player: Player, message: Component) {
         effectsService.playUiSound(player, "lom:failwrong")
-        player.sendMessage(Component.text(message, NamedTextColor.RED))
+        player.sendMessage(message)
     }
 
-    private fun restoreSoldItemForSale(player: Player, paymentDisplay: ItemDisplay, price: StoredPrice.Coins) {
-        val soldMagicItemId = persistence.getSaleMagicItemId(paymentDisplay) ?: return
-        val soldAmount = persistence.getSaleItemAmount(paymentDisplay) ?: return
-        val replacementPlan = buildReplacementPlan(player, soldMagicItemId, soldAmount) ?: return
+    /**
+     * Puts the item [paymentDisplay] (a payment display or a SOLD OUT sign) stands for back up for sale in its place,
+     * from the player's inventory and Bag of Holding, and marks the new listing as restocked. False when they do not
+     * carry enough of it or it could not be placed; nothing is taken from them then.
+     */
+    private fun restoreSoldItemForSale(player: Player, paymentDisplay: ItemDisplay, price: StoredPrice.Coins): Boolean {
+        val soldMagicItemId = persistence.getSaleMagicItemId(paymentDisplay) ?: return false
+        val soldAmount = persistence.getSaleItemAmount(paymentDisplay) ?: return false
+        val replacementPlan = buildReplacementPlan(player, soldMagicItemId, soldAmount) ?: return false
         val replacementStack = replacementPlan.stack
         val face = persistence.getFace(paymentDisplay) ?: placementService.deriveFace(paymentDisplay)
         val placement = PlacementService.Placement(
@@ -290,10 +380,10 @@ internal class GroundItemCommerceService(
             face = face,
         )
 
-        val replacementDisplay = placementService.spawnDisplayEntity(placement, replacementStack, player.name) ?: return
+        val replacementDisplay = placementService.spawnDisplayEntity(placement, replacementStack, player.name) ?: return false
         if (!consumeReplacementSources(player, soldMagicItemId, replacementPlan)) {
             persistence.removeDisplay(replacementDisplay)
-            return
+            return false
         }
 
         Bukkit.getScheduler().runTaskLater(plugin, Runnable {
@@ -302,7 +392,9 @@ internal class GroundItemCommerceService(
             if (persistence.getGroundItemState(resolvedDisplay) != GroundItemState.NORMAL) return@Runnable
 
             markGroundItemForSale(resolvedDisplay, price)
+            persistence.setRestocked(resolvedDisplay, true)
         }, 1L)
+        return true
     }
 
     private fun buildReplacementPlan(player: Player, magicItemId: String, amount: Int): ReplacementPlan? {
@@ -569,6 +661,8 @@ internal class GroundItemCommerceService(
 
     companion object {
         private const val PAYMENT_ITEM_SCALE = 0.5f
+        private const val SOLD_OUT_SIGN_SCALE = 0.5f
+        val SOLD_OUT_SIGN_MODEL = NamespacedKey("lom", "sold_out_sign")
         private val INVISIBLE_ITEM_MODEL = NamespacedKey("lom", "invisible")
         private val CONFIRM_PURCHASE_BACKGROUND_MODEL = NamespacedKey("lom", "gui/confirmpurchase")
     }

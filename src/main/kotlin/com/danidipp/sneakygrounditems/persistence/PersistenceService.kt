@@ -40,6 +40,7 @@ internal class PersistenceService(plugin: Plugin) {
     private val temporaryLockDateKey = NamespacedKey(plugin, "ground_item_temporary_lock_date")
     private val legacyTemporaryLockDateKey = legacyKey("ground_item_temporary_lock_date")
     private val showoffKey = NamespacedKey(plugin, "ground_item_showoff")
+    private val restockedKey = NamespacedKey(plugin, "ground_item_restocked")
 
     fun isGroundItem(entity: Entity): Boolean {
         return hasString(entity, kindKey, legacyKindKey)
@@ -233,6 +234,20 @@ internal class PersistenceService(plugin: Plugin) {
         setSaleItemAmount(entity, null)
         setOriginalSaleScale(entity, null)
         setPartnerUuid(entity, null)
+        setRestocked(entity, false)
+    }
+
+    /** Set on a sale item once it has been put back up for sale after a sale; it carries over to its payment display. */
+    fun isRestocked(entity: PersistentDataHolder): Boolean {
+        return entity.persistentDataContainer.has(restockedKey, PersistentDataType.BYTE)
+    }
+
+    fun setRestocked(entity: PersistentDataHolder, restocked: Boolean) {
+        if (restocked) {
+            entity.persistentDataContainer.set(restockedKey, PersistentDataType.BYTE, 1)
+        } else {
+            entity.persistentDataContainer.remove(restockedKey)
+        }
     }
 
     fun getLockMode(entity: PersistentDataHolder): LockService.LockMode {

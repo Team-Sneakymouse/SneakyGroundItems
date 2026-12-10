@@ -24,6 +24,8 @@ internal data class GroundItemLabel(val text: Component, val face: BlockFace) {
                 val text = if (amount > 1) Component.text("${amount}x ").append(name) else name
                 return GroundItemLabel(text, face)
             }
+            // The sign says it.
+            if (state == GroundItemState.SOLD_OUT) return null
             if (state == GroundItemState.STOLEN) {
                 return GroundItemLabel(Component.text("Stolen Item", NamedTextColor.DARK_RED), face)
             }

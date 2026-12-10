@@ -124,6 +124,7 @@ internal class GroundItemInteractionService(
             GroundItemState.SALE -> commerceService.openPurchaseMenu(player, display)
             GroundItemState.PAYMENT -> handlePaymentInteraction(player, display)
             GroundItemState.STOLEN -> handleStolenInteraction(player, display)
+            GroundItemState.SOLD_OUT -> handleSoldOutInteraction(player, display)
         }
     }
 
@@ -174,6 +175,15 @@ internal class GroundItemInteractionService(
         }
 
         theftService.restoreStolenGroundItem(player, display)
+    }
+
+    private fun handleSoldOutInteraction(player: Player, display: ItemDisplay) {
+        if (!lockService.isPlotMember(player, display.location)) {
+            player.playEffect(display.location, Effect.SMOKE, BlockFace.UP)
+            return
+        }
+
+        commerceService.handleSoldOutSign(player, display)
     }
 
     private fun popGroundItem(display: ItemDisplay) {

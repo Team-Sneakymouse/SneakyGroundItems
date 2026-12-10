@@ -273,6 +273,7 @@ internal class Command(
         val suffixes = buildList {
             if (isSellable(display)) add("(sellable)")
             if (persistence.getGroundItemState(display) == GroundItemState.STOLEN) add("(stolen)")
+            if (persistence.getGroundItemState(display) == GroundItemState.SOLD_OUT) add("(sold out)")
             if (isLocked(display)) add("(locked)")
         }
         return if (suffixes.isEmpty()) "" else " ${suffixes.joinToString(" ")}"

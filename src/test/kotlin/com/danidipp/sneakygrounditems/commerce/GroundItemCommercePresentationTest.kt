@@ -293,6 +293,66 @@ class GroundItemCommercePresentationTest {
         assertEquals(StoredPrice.Coins("diamond", 5), f.persistence.getStoredPrice(f.display))
     }
 
+    @Test fun aRestockedSaleCollectedWithNothingToRestockLeavesASoldOutSign() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.persistence.setRestocked(f.display, true)
+        f.buy()
+        f.collectorCarries()
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet), "the money is paid as always")
+        assertFalse(f.removed)
+        assertEquals(GroundItemState.SOLD_OUT, f.persistence.getGroundItemState(f.display))
+        assertEquals(GroundItemCommerceService.SOLD_OUT_SIGN_MODEL, f.paymentModels.last())
+        assertEquals("bread", f.persistence.getSaleMagicItemId(f.display))
+        assertEquals(3, f.persistence.getSaleItemAmount(f.display))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+        assertEquals(1, f.economy.journal.count { it.reason() == GroundItemMoney.COLLECT }, "a sign is never paid out")
+    }
+
+    @Test fun aOneTimeSaleCollectedWithNothingToRestockIsJustDone() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.buy()
+        f.collectorCarries()
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertTrue(f.removed)
+        assertFalse(GroundItemCommerceService.SOLD_OUT_SIGN_MODEL in f.paymentModels)
+    }
+
+    @Test fun shiftClickingASoldOutSignWithAnEmptyHandTakesItDown() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarries(sneaking = true)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        assertTrue(f.removed)
+    }
+
+    @Test fun clickingASoldOutSignWithoutTheItemKeepsIt() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarries(sneaking = true, emptyHand = false)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        assertFalse(f.removed)
+        assertEquals(GroundItemState.SOLD_OUT, f.persistence.getGroundItemState(f.display))
+        assertFalse(f.runtime.isResolutionPending(f.id))
+    }
+
+    @Test fun aSoldOutSignIsNeverForSaleNorASaleSlot() {
+        assertFalse(com.danidipp.sneakygrounditems.model.GroundItemPolicy.canSell(GroundItemState.SOLD_OUT))
+        assertFalse(com.danidipp.sneakygrounditems.model.GroundItemPolicy.occupiesSaleSlot(GroundItemState.SOLD_OUT))
+    }
+
     private fun assertStillForSale(f: Fixture) {
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         assertSame(f.original, f.stack)
@@ -325,6 +385,24 @@ class GroundItemCommercePresentationTest {
         val paymentModels = mutableListOf<NamespacedKey>()
         var removed = false
         val commerce: GroundItemCommerceService
+
+        /** The collector carries nothing of the sold item; [emptyHand] says whether their main hand is empty. */
+        fun collectorCarries(sneaking: Boolean = false, emptyHand: Boolean = true) {
+            val playerInventory = mock(org.bukkit.inventory.PlayerInventory::class.java)
+            doReturn(arrayOfNulls<ItemStack>(0)).`when`(playerInventory).contents
+            val hand = mock(ItemStack::class.java)
+            doReturn(emptyHand).`when`(hand).isEmpty
+            doReturn(hand).`when`(playerInventory).itemInMainHand
+            doReturn(playerInventory).`when`(collector).inventory
+            doReturn(sneaking).`when`(collector).isSneaking
+            doReturn(playerLocation).`when`(collector).location
+        }
+
+        fun soldOutSign() {
+            persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
+            persistence.setSaleMagicItemId(display, "bread")
+            persistence.setSaleItemAmount(display, 3)
+        }
 
         fun buy() {
             mockStatic(Bukkit::class.java).use { bukkit ->
