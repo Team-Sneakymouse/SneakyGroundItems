@@ -122,9 +122,9 @@ internal class GroundItemInteractionService(
         when (persistence.getGroundItemState(display)) {
             GroundItemState.NORMAL -> handleNormalDisplayInteraction(player, display)
             GroundItemState.SALE -> commerceService.openPurchaseMenu(player, display)
-            GroundItemState.PAYMENT -> handlePaymentInteraction(player, display)
-            GroundItemState.STOLEN -> handleStolenInteraction(player, display)
-            GroundItemState.SOLD_OUT -> handleSoldOutInteraction(player, display)
+            GroundItemState.PAYMENT -> plotMembersOnly(player, display) { commerceService.redeemPaymentDisplay(player, display) }
+            GroundItemState.STOLEN -> plotMembersOnly(player, display) { theftService.restoreStolenGroundItem(player, display) }
+            GroundItemState.SOLD_OUT -> plotMembersOnly(player, display) { commerceService.handleSoldOutSign(player, display) }
         }
     }
 
@@ -159,31 +159,13 @@ internal class GroundItemInteractionService(
         pickupDisplay(player, display)
     }
 
-    private fun handlePaymentInteraction(player: Player, display: ItemDisplay) {
+    /** Runs [action] for a member of the plot [display] stands on; anyone else gets the smoke. */
+    private inline fun plotMembersOnly(player: Player, display: ItemDisplay, action: () -> Unit) {
         if (!lockService.isPlotMember(player, display.location)) {
             player.playEffect(display.location, Effect.SMOKE, BlockFace.UP)
             return
         }
-
-        commerceService.redeemPaymentDisplay(player, display)
-    }
-
-    private fun handleStolenInteraction(player: Player, display: ItemDisplay) {
-        if (!lockService.isPlotMember(player, display.location)) {
-            player.playEffect(display.location, Effect.SMOKE, BlockFace.UP)
-            return
-        }
-
-        theftService.restoreStolenGroundItem(player, display)
-    }
-
-    private fun handleSoldOutInteraction(player: Player, display: ItemDisplay) {
-        if (!lockService.isPlotMember(player, display.location)) {
-            player.playEffect(display.location, Effect.SMOKE, BlockFace.UP)
-            return
-        }
-
-        commerceService.handleSoldOutSign(player, display)
+        action()
     }
 
     private fun popGroundItem(display: ItemDisplay) {

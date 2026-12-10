@@ -265,7 +265,8 @@ internal class Command(
     }
 
     private fun isLocked(display: ItemDisplay): Boolean {
-        return persistence.getGroundItemState(display) == GroundItemState.PAYMENT ||
+        val state = persistence.getGroundItemState(display)
+        return state == GroundItemState.PAYMENT || state == GroundItemState.SOLD_OUT ||
             lockService.getLockMode(display) != LockService.LockMode.NONE
     }
 

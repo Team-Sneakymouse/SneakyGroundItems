@@ -18,6 +18,7 @@ import com.sneakyeconomy.api.Account
 import com.sneakyeconomy.api.Posted
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
@@ -29,6 +30,7 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito.*
 import java.util.UUID
 import java.util.logging.Logger
@@ -348,9 +350,78 @@ class GroundItemCommercePresentationTest {
         assertFalse(f.runtime.isResolutionPending(f.id))
     }
 
-    @Test fun aSoldOutSignIsNeverForSaleNorASaleSlot() {
-        assertFalse(com.danidipp.sneakygrounditems.model.GroundItemPolicy.canSell(GroundItemState.SOLD_OUT))
-        assertFalse(com.danidipp.sneakygrounditems.model.GroundItemPolicy.occupiesSaleSlot(GroundItemState.SOLD_OUT))
+    @Test fun clickingASoldOutSignWithTheItemCarriedAndAnEmptyHandWithoutSneakingRelistsItForItsOldPrice() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        assertTrue(f.removed, "the sign goes")
+        assertFalse(f.listingRemoved)
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.listing))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.listing))
+        assertTrue(f.persistence.isRestocked(f.listing))
+        verify(f.collectorInventory).setItem(0, null)
+        assertFalse(f.runtime.isResolutionPending(f.id))
+    }
+
+    @Test fun aRestockedSaleCollectedWithTheItemCarriedGoesBackUpAndLeavesNoSign() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.persistence.setRestocked(f.display, true)
+        f.buy()
+        f.collectorCarriesTheItem()
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet))
+        assertTrue(f.removed)
+        assertFalse(GroundItemCommerceService.SOLD_OUT_SIGN_MODEL in f.paymentModels)
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.listing))
+        assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.listing))
+        assertTrue(f.persistence.isRestocked(f.listing))
+    }
+
+    @Test fun aPaymentWhoseSignCannotBeMadeIsRemovedAndPaysOnlyOnce() {
+        for (failure in listOf<Throwable>(IllegalStateException("no look"), LinkageError("no look"))) {
+            val f = Fixture()
+            f.economy.set(f.buyerWallet, 30_000)
+            f.persistence.setRestocked(f.display, true)
+            f.buy()
+            f.collectorCarries()
+            f.signLookFails = failure
+
+            if (failure is RuntimeException) {
+                f.commerce.redeemPaymentDisplay(f.collector, f.display)
+            } else {
+                assertFailsWith<LinkageError> { f.commerce.redeemPaymentDisplay(f.collector, f.display) }
+            }
+
+            assertTrue(f.removed, "a paid display that did not become a sign goes ($failure)")
+            assertFalse(f.runtime.isResolutionPending(f.id))
+            f.commerce.redeemPaymentDisplay(f.collector, f.display)
+            assertEquals(1, f.economy.journal.count { it.reason() == GroundItemMoney.COLLECT }, "paid once ($failure)")
+        }
+    }
+
+    @Test fun aSignLeftBecauseThePlotIsFullSaysSoNotOutOfStock() {
+        val f = Fixture()
+        f.economy.set(f.buyerWallet, 30_000)
+        f.persistence.setRestocked(f.display, true)
+        f.buy()
+        f.collectorCarriesTheItem()
+        f.plotIsFull()
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(GroundItemState.SOLD_OUT, f.persistence.getGroundItemState(f.display))
+        verify(f.collectorInventory, never()).setItem(0, null)
+        val told = ArgumentCaptor.forClass(Component::class.java)
+        verify(f.collector, atLeastOnce()).sendMessage(told.capture())
+        val notice = PlainTextComponentSerializer.plainText().serialize(told.allValues.last())
+        assertTrue("limit for sale items" in notice, notice)
+        assertFalse("out of stock" in notice, notice)
     }
 
     private fun assertStillForSale(f: Fixture) {
@@ -384,7 +455,68 @@ class GroundItemCommercePresentationTest {
         val locks = mock(LockService::class.java)
         val paymentModels = mutableListOf<NamespacedKey>()
         var removed = false
+        /** Thrown when the display is given the SOLD OUT sign's look. */
+        var signLookFails: Throwable? = null
+        val placement = mock(PlacementService::class.java)
+        val metadata = mock(GroundItemMetadataService::class.java)
+        val transform = Transformation(Vector3f(), Quaternionf(), Vector3f(0.5f), Quaternionf())
+        val carried = mock(ItemStack::class.java)
+        val collectorInventory = mock(org.bukkit.inventory.PlayerInventory::class.java)
+        /** The display a listing put back up spawns as. */
+        val listing = mock(ItemDisplay::class.java)
+        var listingRemoved = false
         val commerce: GroundItemCommerceService
+
+        /**
+         * The collector carries 3 bread, the sold item, in their inventory, stands without sneaking and has an empty
+         * main hand; a listing put back up spawns as [listing], tagged as the real spawn tags it.
+         */
+        fun collectorCarriesTheItem() {
+            doReturn(arrayOf<ItemStack?>(carried)).`when`(collectorInventory).contents
+            doReturn(carried).`when`(collectorInventory).getItem(0)
+            val hand = mock(ItemStack::class.java)
+            doReturn(true).`when`(hand).isEmpty
+            doReturn(hand).`when`(collectorInventory).itemInMainHand
+            doReturn(collectorInventory).`when`(collector).inventory
+            doReturn(false).`when`(collector).isSneaking
+            doReturn(playerLocation).`when`(collector).location
+            doReturn("Collector").`when`(collector).name
+            doReturn(carried).`when`(carried).clone()
+            doReturn(3).`when`(carried).amount
+            doReturn("bread").`when`(metadata).getMagicItemId(carried)
+            doReturn(0.5f).`when`(placement).scaleForStack(carried)
+            doReturn(0.5f).`when`(placement).minimumScaleForStack(carried)
+            doReturn(FakePersistentDataContainer()).`when`(listing).persistentDataContainer
+            doReturn(UUID(0, 51)).`when`(listing).uniqueId
+            doAnswer { listingRemoved = true; null }.`when`(listing).remove()
+            doReturn(transform).`when`(listing).transformation
+            doReturn(carried).`when`(listing).itemStack
+            doAnswer {
+                persistence.tagDisplay(listing)
+                persistence.setFace(listing, BlockFace.UP)
+                listing
+            }.`when`(placement).spawnDisplayEntity(
+                PlacementService.Placement(Location(world, 0.0, 0.0, 0.0), transform, BlockFace.UP),
+                carried,
+                "Collector",
+            )
+        }
+
+        /** The plot the display stands on already has as many sale items as it may. */
+        fun plotIsFull() {
+            val chunk = mock(org.bukkit.Chunk::class.java)
+            val sale = mock(ItemDisplay::class.java)
+            doReturn(FakePersistentDataContainer()).`when`(sale).persistentDataContainer
+            doReturn(Location(world, 0.0, 0.0, 0.0)).`when`(sale).location
+            doReturn(world).`when`(sale).world
+            persistence.tagDisplay(sale)
+            persistence.setGroundItemState(sale, GroundItemState.SALE)
+            val entities: Array<org.bukkit.entity.Entity> = Array(com.danidipp.sneakygrounditems.config.Constants.PLOT_SALE_ITEM_LIMIT) { sale }
+            doReturn(entities).`when`(chunk).entities
+            doReturn(arrayOf(chunk)).`when`(world).loadedChunks
+            doReturn(world).`when`(display).world
+            doReturn("plot").`when`(locks).plotIdAt(Location(world, 0.0, 0.0, 0.0))
+        }
 
         /** The collector carries nothing of the sold item; [emptyHand] says whether their main hand is empty. */
         fun collectorCarries(sneaking: Boolean = false, emptyHand: Boolean = true) {
@@ -418,9 +550,6 @@ class GroundItemCommercePresentationTest {
             doReturn(world).`when`(player).world
             doReturn(playerLocation).`when`(player).location
             doReturn(collectorId).`when`(collector).uniqueId
-            val placement = mock(PlacementService::class.java)
-            val metadata = mock(GroundItemMetadataService::class.java)
-            val transform = Transformation(Vector3f(), Quaternionf(), Vector3f(0.5f), Quaternionf())
             doReturn(FakePersistentDataContainer()).`when`(display).persistentDataContainer
             doReturn(id).`when`(display).uniqueId
             doAnswer { !removed }.`when`(display).isValid
@@ -449,7 +578,11 @@ class GroundItemCommercePresentationTest {
                 RetiredPriceLog(Logger.getLogger("test"), persistence, money), metadata,
                 runtime, inventory,
                 mock(GroundItemEffectsService::class.java), mock(GroundItemAuditService::class.java),
-                { paymentModels += it; payment },
+                { model ->
+                    if (model == GroundItemCommerceService.SOLD_OUT_SIGN_MODEL) signLookFails?.let { throw it }
+                    paymentModels += model
+                    payment
+                },
             )
         }
 

@@ -17,6 +17,14 @@ internal object GroundItemPolicy {
         return state == GroundItemState.SALE || state == GroundItemState.STOLEN
     }
 
+    /**
+     * Whether a collected payment display becomes a SOLD OUT sign rather than going: only when its item did not go back
+     * up for sale this time ([restockedNow]) and the sale it came from had been restocked before ([wasRestocked]).
+     */
+    fun leavesSoldOutSign(restockedNow: Boolean, wasRestocked: Boolean): Boolean {
+        return !restockedNow && wasRestocked
+    }
+
     data class StealEligibility(
         val state: GroundItemState,
         val hasMagicItemId: Boolean,

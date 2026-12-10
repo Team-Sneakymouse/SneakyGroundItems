@@ -61,7 +61,7 @@ internal class LockService(
     fun unlock(actor: CommandSender, display: ItemDisplay): Result {
         val stack = display.itemStack
         if (persistence.getGroundItemState(display).isLockedLike) {
-            return Result(Outcome.DENIED, Component.text("Sale, payment, and stolen ground items cannot be unlocked"))
+            return Result(Outcome.DENIED, Component.text("Sale, payment, stolen, and sold-out ground items cannot be unlocked"))
         }
         if (getLockMode(display) == LockMode.NONE) {
             return Result(Outcome.UNCHANGED, formatAlreadyUnboundMessage(stack))
