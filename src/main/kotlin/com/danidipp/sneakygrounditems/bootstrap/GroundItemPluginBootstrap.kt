@@ -2,6 +2,7 @@ package com.danidipp.sneakygrounditems.bootstrap
 
 import com.danidipp.sneakygrounditems.SneakyGroundItems
 import com.danidipp.sneakygrounditems.command.Command
+import com.danidipp.sneakygrounditems.display.ModelHeights
 import com.danidipp.sneakygrounditems.display.labels.GroundItemLabels
 import com.danidipp.sneakygrounditems.interaction.GroundItemChunkListener
 import com.danidipp.sneakygrounditems.interaction.GroundItemInteractionListener
@@ -40,7 +41,17 @@ internal class GroundItemPluginBootstrap(
         Bukkit.getPluginManager().registerEvents(GroundItemInteractionListener(context.interactionService), plugin)
         Bukkit.getPluginManager().registerEvents(GroundItemInventoryListener(context.commerceService), plugin)
         Bukkit.getPluginManager().registerEvents(GroundItemChunkListener(context.displayService, context.retiredPrices), plugin)
-        val labels = GroundItemLabels.create(plugin, context.persistence, context.placementService, context.money, plugin.probe)
+        // Model heights come from CraftEngine's resource folders; re-read (changed files only) every few minutes
+        // so items from a newly activated pack get their label lifted without a restart.
+        val heights = ModelHeights(plugin.dataFolder.toPath().resolveSibling("CraftEngine").resolve("resources"), plugin.logger)
+        val heightsTask = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, Runnable {
+            try {
+                heights.refresh()
+            } catch (failed: Exception) {
+                plugin.logger.warning("Could not read model heights for ground-item labels: $failed")
+            }
+        }, 20L, HEIGHTS_REFRESH_TICKS)
+        val labels = GroundItemLabels.create(plugin, context.persistence, context.placementService, context.money, heights, plugin.probe)
         labels.start()
 
         val priceGun = PriceGunService(
@@ -57,6 +68,11 @@ internal class GroundItemPluginBootstrap(
         return AutoCloseable {
             priceGun.close()
             labels.close()
+            heightsTask.cancel()
         }
+    }
+
+    private companion object {
+        const val HEIGHTS_REFRESH_TICKS = 5L * 60 * 20
     }
 }
