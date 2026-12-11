@@ -2,7 +2,9 @@ package com.danidipp.sneakygrounditems.display.labels
 
 import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.display.ModelHeights
 import com.danidipp.sneakygrounditems.display.PlacementService
+import io.papermc.paper.datacomponent.DataComponentTypes
 import com.danidipp.sneakygrounditems.integration.Probe
 import com.danidipp.sneakygrounditems.display.labels.packet.PaperLabelPackets
 import com.danidipp.sneakygrounditems.model.GroundItemState
@@ -163,8 +165,8 @@ internal class GroundItemLabels(
         private const val MAX_CREATIONS_PER_TICK = 64
 
         /** [money] reads a stored price as its coin and count; an item priced in a unit the economy does not know has no label. */
-        fun create(plugin: Plugin, persistence: PersistenceService, placement: PlacementService, money: GroundItemMoney, probe: Probe? = null) =
-            GroundItemLabels(BukkitLabelEnvironment(plugin, persistence, placement, money, probe), PaperLabelPackets(plugin), probe)
+        fun create(plugin: Plugin, persistence: PersistenceService, placement: PlacementService, money: GroundItemMoney, heights: ModelHeights, probe: Probe? = null) =
+            GroundItemLabels(BukkitLabelEnvironment(plugin, persistence, placement, money, heights, probe), PaperLabelPackets(plugin), probe)
     }
 }
 
@@ -174,6 +176,7 @@ private class BukkitLabelEnvironment(
     private val persistence: PersistenceService,
     private val placement: PlacementService,
     private val money: GroundItemMoney,
+    private val heights: ModelHeights,
     private val probe: Probe?,
 ) : LabelEnvironment {
     /** What a label is built from. The stack counts by instance: setting an item's stack always stores a new one. */
@@ -183,6 +186,8 @@ private class BukkitLabelEnvironment(
         val showoff: Boolean,
         val price: StoredPrice?,
         val face: BlockFace?,
+        val scale: Float,
+        val heightsVersion: Long,
     )
 
     private val chunks = ChunkLabelCache<ItemDisplay>(GroundItemLabels.REFRESH_TICKS.toLong())
@@ -281,7 +286,10 @@ private class BukkitLabelEnvironment(
     private fun label(item: ItemDisplay, state: GroundItemState, showoff: Boolean): GroundItemLabel? {
         val price = persistence.getStoredPrice(item)
         val face = persistence.getFace(item)
-        val inputs = LabelInputs(SameInstance((item as CraftItemDisplay).handle.itemStack), state, showoff, price, face)
+        val inputs = LabelInputs(
+            SameInstance((item as CraftItemDisplay).handle.itemStack), state, showoff, price, face,
+            placement.displayScale(item), heights.version,
+        )
         var built = false
         val label = labels.get(item.uniqueId, inputs, tick) {
             built = true
@@ -304,7 +312,12 @@ private class BukkitLabelEnvironment(
         val deriveStarted = probe?.start() ?: 0L
         val label = try {
             val stack = item.itemStack
-            GroundItemLabel.derive(state, stack.displayName(), stack.amount, price, face ?: placement.deriveFace(item), showoff)
+            val side = face ?: placement.deriveFace(item)
+            GroundItemLabel.derive(state, stack.displayName(), stack.amount, price, side, showoff)?.let { derived ->
+                val reach = stack.getData(DataComponentTypes.ITEM_MODEL)?.asString()?.let(heights::reach)
+                val along = if (side == BlockFace.UP || side == BlockFace.DOWN) reach?.out else reach?.up
+                derived.copy(lift = GroundItemLabel.liftFor(along, placement.displayScale(item)))
+            }
         } finally {
             if (deriveStarted != 0L) probe?.end("labels.derive", deriveStarted)
         }

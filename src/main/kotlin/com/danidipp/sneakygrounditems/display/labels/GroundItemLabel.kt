@@ -7,9 +7,21 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.block.BlockFace
 
-/** An immutable projection, with no live entity or persistence ownership. */
-internal data class GroundItemLabel(val text: Component, val face: BlockFace) {
+/**
+ * An immutable projection, with no live entity or persistence ownership. [lift] is how far (blocks) the text sits from
+ * the item: out from the face it lies on, or up for items on a wall.
+ */
+internal data class GroundItemLabel(val text: Component, val face: BlockFace, val lift: Float = DEFAULT_LIFT) {
     companion object {
+        const val DEFAULT_LIFT = 0.25f
+
+        /** Clearance between a model's top and its label. */
+        private const val CLEARANCE = 0.12f
+
+        /** The lift for a model reaching [reach] blocks (at scale 1) shown at [scale]; never below the default. */
+        fun liftFor(reach: Float?, scale: Float): Float =
+            if (reach == null || !reach.isFinite()) DEFAULT_LIFT else maxOf(DEFAULT_LIFT, reach * scale + CLEARANCE)
+
         /** [price] is the coin and count the seller set. */
         fun derive(
             state: GroundItemState,
