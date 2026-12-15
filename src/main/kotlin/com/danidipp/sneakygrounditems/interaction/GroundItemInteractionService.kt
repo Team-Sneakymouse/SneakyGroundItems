@@ -4,7 +4,6 @@ import io.papermc.paper.event.player.PlayerPickItemEvent
 import com.danidipp.sneakygrounditems.SneakyGroundItems
 import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
 import com.danidipp.sneakygrounditems.commerce.GroundItemTheftService
-import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PlacementService
 import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditService
@@ -56,10 +55,11 @@ internal class GroundItemInteractionService(
 
         val world = event.player.world
         val eyeLocation = event.player.eyeLocation
+        val reach = event.player.groundItemReach()
         val forbiddenHit = world.rayTraceBlocks(
             eyeLocation,
             eyeLocation.direction,
-            Constants.INTERACTION_DISTANCE,
+            reach,
             FluidCollisionMode.ALWAYS,
             false,
         )
@@ -68,7 +68,7 @@ internal class GroundItemInteractionService(
         val result = world.rayTraceBlocks(
             eyeLocation,
             eyeLocation.direction,
-            Constants.INTERACTION_DISTANCE,
+            reach,
             FluidCollisionMode.NEVER,
             true,
         ) ?: return

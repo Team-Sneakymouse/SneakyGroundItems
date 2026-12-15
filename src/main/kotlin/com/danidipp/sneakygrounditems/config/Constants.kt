@@ -1,7 +1,8 @@
 package com.danidipp.sneakygrounditems.config
 
 object Constants {
-    const val INTERACTION_DISTANCE = 2.5
+    /** The farthest anyone places or picks up a ground item, however long their block reach. */
+    const val MAX_REACH = 8.0
     const val CHECK_RAYCAST_DISTANCE = 8.0
     const val POP_RAYCAST_DISTANCE = 8.0
     const val PRICE_GUN_RANGE = 12.0
