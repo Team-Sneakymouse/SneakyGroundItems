@@ -42,12 +42,12 @@ internal enum class PriceGunMode(
     UNLOCK(
         "unlock", "Unlock", NamedTextColor.AQUA, null,
         listOf(Color.fromRGB(0x2C88D9)), 0.75f,
-        NamespacedKey("lom", "price_gun_unlock"), "Free items you bound.",
+        NamespacedKey("lom", "price_gun_unlock"), "Free items you bound, or take them off sale.",
     ),
     SHOWOFF(
         "showoff", "Showoff", NamedTextColor.AQUA, null,
         listOf(Color.fromRGB(0xFFD34D), Color.fromRGB(0xFFF2B0), Color.WHITE), 1.5f,
-        NamespacedKey("lom", "price_gun_showoff"), "Bind items and show their name.",
+        NamespacedKey("lom", "price_gun_showoff"), "Bind items and show their name. Takes them off sale.",
     ),
     ;
 

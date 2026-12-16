@@ -82,8 +82,11 @@ internal class PriceGunService(
                 PriceGunEffects.Impact.FIZZLE to Component.text("The economy has no ${mode.label} coin", NamedTextColor.RED)
 
             unit == null -> {
-                val result = when (mode) {
-                    PriceGunMode.UNLOCK -> lockService.unlock(player, display)
+                val forSale = persistence.getGroundItemState(display) == GroundItemState.SALE
+                val result = when {
+                    forSale && mode != PriceGunMode.LOCK ->
+                        commerceService.takeOffSale(player, display, showoff = mode == PriceGunMode.SHOWOFF)
+                    mode == PriceGunMode.UNLOCK -> lockService.unlock(player, display)
                     else -> lockService.lock(player, display, showoff = mode == PriceGunMode.SHOWOFF)
                 }
                 val impact = when (result.outcome) {
