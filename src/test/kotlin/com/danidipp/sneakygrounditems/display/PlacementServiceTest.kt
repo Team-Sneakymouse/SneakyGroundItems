@@ -75,4 +75,20 @@ class PlacementServiceTest {
         assertEquals(0.5f, service.scaleForStackAmount(amount = 1, maxStackSize = 64, minScale = 0.5f, maxScale = 2.0f))
         assertEquals(2.0f, service.scaleForStackAmount(amount = 64, maxStackSize = 64, minScale = 0.5f, maxScale = 2.0f))
     }
+
+    @Test
+    fun selectionRadiusFollowsTheScaleUpToAFiveBlockItem() {
+        fun radius(scale: Float) = service.selectionRadius(scale, scale)
+
+        assertEquals(0.275, radius(0.55f), 1e-6)
+        assertEquals(1.0, radius(2.0f), 1e-6)
+        assertEquals(2.58065, radius(5.1613f), 1e-6)
+        assertEquals(0.25, radius(0.1f), 1e-6)
+        assertEquals(2.6, radius(50f), 1e-6)
+    }
+
+    @Test
+    fun aBigStackForSaleIsSelectedNearTheSmallItemShown() {
+        assertEquals(1.0, service.selectionRadius(shownScale = 0.55f, stackScale = 5.0394f), 1e-6)
+    }
 }

@@ -87,8 +87,16 @@ internal class PlacementService(
         )
     }
 
-    fun selectionRadiusForDisplay(display: ItemDisplay): Double {
-        return (scaleForStack(display.itemStack) / 2.0f)
+    fun selectionRadiusForDisplay(display: ItemDisplay): Double =
+        selectionRadius(displayScale(display), scaleForStack(display.itemStack))
+
+    /**
+     * Half of the size shown. A sale, payment or sign is shown smaller than its stack would be; those keep the easier
+     * target of the stack's own size, up to [Constants.STACK_SELECTION_RADIUS].
+     */
+    internal fun selectionRadius(shownScale: Float, stackScale: Float): Double {
+        val stackRadius = (stackScale / 2.0f).coerceAtMost(Constants.STACK_SELECTION_RADIUS.toFloat())
+        return maxOf(shownScale / 2.0f, stackRadius)
             .coerceIn(Constants.MIN_SELECTION_RADIUS.toFloat(), Constants.MAX_SELECTION_RADIUS.toFloat())
             .toDouble()
     }

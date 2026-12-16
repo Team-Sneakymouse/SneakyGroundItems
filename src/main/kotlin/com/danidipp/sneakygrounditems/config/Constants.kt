@@ -14,7 +14,9 @@ object Constants {
     const val DEFAULT_MAX_SCALE = 2.0f
     const val MERGE_SEARCH_RADIUS = 0.25
     const val MIN_SELECTION_RADIUS = 0.25
-    const val MAX_SELECTION_RADIUS = 1.0
+    const val STACK_SELECTION_RADIUS = 1.0
+    /** Half of the biggest ground items: a full stack of SneakyWishes' Granpa's Treasures packs (scale 5.1613, 5 blocks tall). */
+    const val MAX_SELECTION_RADIUS = 2.6
     const val PLOT_SALE_ITEM_LIMIT = 250
     /** The most a Price Gun may price a sale at, as a count of the unit the price is set in: 10,000,000 gold, silver or pennies. */
     const val MAX_SELL_PRICE = 10_000_000
