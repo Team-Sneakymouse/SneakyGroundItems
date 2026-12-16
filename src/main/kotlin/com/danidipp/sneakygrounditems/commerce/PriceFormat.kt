@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.commerce
 
+import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.sneakyeconomy.api.money.Money
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -43,6 +44,21 @@ internal object PriceFormat {
 
     /** How a price names its coin: `Penny`, `Silver`, `Gold` (and `Diamond`, `Mythril` from before the economy). */
     fun unitName(unit: String): String = unit.replaceFirstChar { it.uppercase() }
+
+    /** What a price is counted in: its coin (`Penny`), or a winnings account's notes (`Princess Dollars`). */
+    fun name(price: StoredPrice): String = when (price) {
+        is StoredPrice.Coins -> unitName(price.unit)
+        is StoredPrice.Winnings -> price.account.currencyName
+    }
+
+    /** A price as the seller set it: `100 Penny`, `10k Princess Dollars`. */
+    fun price(price: StoredPrice): String = "${format(price.count)} ${name(price)}"
+
+    /** What the payment item of a sale at [price] holds: the sale's own coin and count, and gold for a winnings price. */
+    fun payment(price: StoredPrice): String = when (price) {
+        is StoredPrice.Coins -> coins(price.unit, price.count)
+        is StoredPrice.Winnings -> coins("gold", price.count)
+    }
 
     /** The price of one item in a stack, as a count of the coin the total is in, rounded to one decimal place. */
     fun formatEach(totalCount: Long, quantity: Int): String {

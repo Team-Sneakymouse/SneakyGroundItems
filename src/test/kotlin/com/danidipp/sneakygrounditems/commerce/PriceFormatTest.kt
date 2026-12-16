@@ -1,5 +1,7 @@
 package com.danidipp.sneakygrounditems.commerce
 
+import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -38,6 +40,17 @@ class PriceFormatTest {
         assertEquals("50 Silver", PriceFormat.coins("silver", 50))
         assertEquals("1.5m Gold", PriceFormat.coins("gold", 1_500_000))
         assertEquals("5 Diamond", PriceFormat.coins("diamond", 5))
+    }
+
+    @Test fun aWinningsPriceReadsInItsNotesAndItsPaymentInGold() {
+        val pony = StoredPrice.Winnings(WinningsAccount.PONY, 10_000)
+        val casino = StoredPrice.Winnings(WinningsAccount.CASINO, 1_500_000)
+        assertEquals("10k Princess Dollars", PriceFormat.price(pony))
+        assertEquals("1.5m Space Vegas Dollars", PriceFormat.price(casino))
+        assertEquals("Princess Dollars", PriceFormat.name(pony))
+        assertEquals("10k Gold", PriceFormat.payment(pony))
+        assertEquals("100 Penny", PriceFormat.price(StoredPrice.Coins("penny", 100)))
+        assertEquals("100 Penny", PriceFormat.payment(StoredPrice.Coins("penny", 100)))
     }
 
     @Test fun eachPriceIsACountOfTheSameCoinRoundedToOneDecimal() {

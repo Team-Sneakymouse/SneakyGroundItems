@@ -3,7 +3,6 @@ package com.danidipp.sneakygrounditems.display
 import com.danidipp.sneakygrounditems.commerce.CoinModels
 import com.danidipp.sneakygrounditems.commerce.GroundItemCommerceService
 import com.danidipp.sneakygrounditems.commerce.GroundItemTheftService
-import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
@@ -88,10 +87,7 @@ internal class GroundItemDisplayService(
     }
 
     private fun expectedCommerceModel(display: ItemDisplay): NamespacedKey? = when (persistence.getGroundItemState(display)) {
-        GroundItemState.PAYMENT -> when (val price = persistence.getStoredPrice(display)) {
-            is StoredPrice.Coins -> CoinModels.forUnit(price.unit)
-            else -> null
-        }
+        GroundItemState.PAYMENT -> persistence.getStoredPrice(display)?.let(CoinModels::forPrice)
         GroundItemState.STOLEN -> GroundItemTheftService.STOLEN_ITEM_NOTICE_MODEL
         GroundItemState.SOLD_OUT -> GroundItemCommerceService.SOLD_OUT_SIGN_MODEL
         else -> null

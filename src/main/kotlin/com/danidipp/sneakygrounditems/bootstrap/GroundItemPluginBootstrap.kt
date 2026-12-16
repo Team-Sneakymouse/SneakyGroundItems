@@ -6,6 +6,7 @@ import com.danidipp.sneakygrounditems.display.labels.GroundItemLabels
 import com.danidipp.sneakygrounditems.interaction.GroundItemChunkListener
 import com.danidipp.sneakygrounditems.interaction.GroundItemInteractionListener
 import com.danidipp.sneakygrounditems.interaction.GroundItemInventoryListener
+import com.danidipp.sneakygrounditems.pricegun.BankerGunService
 import com.danidipp.sneakygrounditems.pricegun.PriceGunListener
 import com.danidipp.sneakygrounditems.pricegun.PriceGunService
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
@@ -51,10 +52,18 @@ internal class GroundItemPluginBootstrap(
             lockService = context.lockService,
             money = context.money,
         )
-        Bukkit.getPluginManager().registerEvents(PriceGunListener(plugin, priceGun), plugin)
+        val bankerGun = BankerGunService(
+            plugin = plugin,
+            persistence = context.persistence,
+            lookupService = context.lookupService,
+            commerceService = context.commerceService,
+        )
+        Bukkit.getPluginManager().registerEvents(PriceGunListener(plugin, priceGun, bankerGun), plugin)
         priceGun.start()
+        bankerGun.start()
 
         return AutoCloseable {
+            bankerGun.close()
             priceGun.close()
             labels.close()
         }

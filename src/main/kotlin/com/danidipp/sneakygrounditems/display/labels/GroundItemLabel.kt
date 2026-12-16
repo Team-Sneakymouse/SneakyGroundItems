@@ -10,12 +10,12 @@ import org.bukkit.block.BlockFace
 /** An immutable projection, with no live entity or persistence ownership. */
 internal data class GroundItemLabel(val text: Component, val face: BlockFace) {
     companion object {
-        /** [price] is the coin and count the seller set. */
+        /** [price] is the coin (or winnings account) and count the seller set. */
         fun derive(
             state: GroundItemState,
             name: Component,
             amount: Int,
-            price: StoredPrice.Coins?,
+            price: StoredPrice?,
             face: BlockFace,
             showoff: Boolean = false,
         ): GroundItemLabel? {
@@ -30,10 +30,10 @@ internal data class GroundItemLabel(val text: Component, val face: BlockFace) {
                 return GroundItemLabel(Component.text("Stolen Item", NamedTextColor.DARK_RED), face)
             }
             if (price == null || price.count < 0 || amount <= 0) return null
-            if (state == GroundItemState.PAYMENT) return GroundItemLabel(Component.text(PriceFormat.coins(price.unit, price.count)), face)
+            if (state == GroundItemState.PAYMENT) return GroundItemLabel(Component.text(PriceFormat.payment(price)), face)
 
             var cost = Component.text("${PriceFormat.format(price.count)} ", NamedTextColor.GOLD)
-                .append(Component.text(PriceFormat.unitName(price.unit), NamedTextColor.GOLD))
+                .append(Component.text(PriceFormat.name(price), NamedTextColor.GOLD))
             if (amount > 1) {
                 val each = PriceFormat.formatEach(price.count, amount)
                 cost = cost.append(Component.text(" (", NamedTextColor.YELLOW))

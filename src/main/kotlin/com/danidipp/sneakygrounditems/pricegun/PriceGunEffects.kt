@@ -1,9 +1,11 @@
 package com.danidipp.sneakygrounditems.pricegun
 
 import com.danidipp.sneakygrounditems.commerce.CoinModels
+import com.danidipp.sneakygrounditems.config.Constants
 import io.papermc.paper.datacomponent.DataComponentTypes
 import org.bukkit.Bukkit
 import org.bukkit.Color
+import org.bukkit.FluidCollisionMode
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
@@ -45,6 +47,14 @@ internal object PriceGunEffects {
         val right = direction.clone().crossProduct(Vector(0, 1, 0))
         if (right.lengthSquared() > 1.0E-6) right.normalize().multiply(0.3)
         return eye.add(direction.multiply(0.6)).add(right).add(0.0, -0.25, 0.0)
+    }
+
+    /** Where a shot that hit no ground item ends: the block the player aims at, or the end of the gun's range. */
+    fun missPoint(player: Player): Location {
+        val eye = player.eyeLocation
+        val hit = player.world.rayTraceBlocks(eye, eye.direction, Constants.PRICE_GUN_RANGE, FluidCollisionMode.NEVER, true)
+        return hit?.hitPosition?.toLocation(player.world)
+            ?: eye.clone().add(eye.direction.multiply(Constants.PRICE_GUN_RANGE))
     }
 
     /** Fires a beam from the gun to [target] over a few ticks, then plays the impact for [mode]. */
