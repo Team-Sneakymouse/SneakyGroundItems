@@ -109,6 +109,39 @@ internal class GroundItemCommerceService(
         return GroundItemCommandResult(true, message)
     }
 
+    /**
+     * The Price Gun's Unlock and Showoff on a sale item: it stops being for sale and becomes a normal ground item again,
+     * unlocked, or showoff-locked when [showoff]. Whoever may reprice a coin sale, or take any sale item back for free,
+     * may do it: the members of its plot. That includes a sale in winnings, since no coin price takes its place. It runs
+     * under the purchase's resolution guard, so an item is either sold or taken off sale, never both.
+     */
+    fun takeOffSale(player: Player, display: ItemDisplay, showoff: Boolean): LockService.Result {
+        val displayUuid = display.uniqueId
+        if (!runtimeState.tryBeginDisplayResolution(displayUuid)) {
+            return LockService.Result(LockService.Outcome.DENIED, Component.text("That ground item is already being changed"))
+        }
+        try {
+            if (!display.isValid || persistence.getGroundItemState(display) != GroundItemState.SALE) {
+                return LockService.Result(LockService.Outcome.DENIED, Component.text("This item is no longer for sale"))
+            }
+            if (!lockService.isPlotMember(player, display.location)) {
+                return LockService.Result(
+                    LockService.Outcome.DENIED,
+                    Component.text("You must be a plot member where the ground item is placed"),
+                )
+            }
+
+            lockService.unlockTarget(display)
+            if (showoff) lockService.lockTarget(player, display, showoff = true)
+            displayService.normalizeDisplay(display) // clears everything of the sale and shows the stack at its full size
+
+            val suffix = if (showoff) " is no longer for sale and is now on show" else " is no longer for sale"
+            return LockService.Result(LockService.Outcome.CHANGED, display.itemStack.displayName().append(Component.text(suffix)))
+        } finally {
+            runtimeState.finishDisplayResolution(displayUuid)
+        }
+    }
+
     /** Records [price] on the display as the seller set it: the coin (or winnings account) and the count. */
     fun markGroundItemForSale(display: ItemDisplay, price: StoredPrice) {
         persistence.setGroundItemState(display, GroundItemState.SALE)
