@@ -11,10 +11,14 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
  */
 internal object PriceGunLore {
     /** [definitionLore] with everything after its last blank line replaced by [settings]. */
-    fun build(definitionLore: List<Component>, settings: PriceGunSettings): List<Component> {
+    fun build(definitionLore: List<Component>, settings: PriceGunSettings): List<Component> =
+        build(definitionLore, settingsLines(settings))
+
+    /** [definitionLore] with everything after its last blank line replaced by [settingsLines] (a Banker Price Gun's too). */
+    fun build(definitionLore: List<Component>, settingsLines: List<Component>): List<Component> {
         val lastBlank = definitionLore.indexOfLast { PlainTextComponentSerializer.plainText().serialize(it).isBlank() }
         val description = if (lastBlank >= 0) definitionLore.subList(0, lastBlank) else definitionLore
-        return description + Component.empty() + settingsLines(settings)
+        return description + Component.empty() + settingsLines
     }
 
     fun settingsLines(settings: PriceGunSettings): List<Component> {

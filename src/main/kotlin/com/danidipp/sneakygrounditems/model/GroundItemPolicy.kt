@@ -5,6 +5,14 @@ internal object GroundItemPolicy {
         return state == GroundItemState.NORMAL || state == GroundItemState.SALE
     }
 
+    /**
+     * Whether a sale priced at [current] may be repriced to [new]. A coin price (the normal Price Gun) never replaces a
+     * winnings price: only a Banker Price Gun reprices a banker's sale, so it never quietly becomes a coin sale.
+     */
+    fun canReprice(current: StoredPrice?, new: StoredPrice): Boolean {
+        return !(current is StoredPrice.Winnings && new is StoredPrice.Coins)
+    }
+
     fun canSteal(eligibility: StealEligibility): Boolean {
         return eligibility.state == GroundItemState.SALE &&
             eligibility.hasMagicItemId &&

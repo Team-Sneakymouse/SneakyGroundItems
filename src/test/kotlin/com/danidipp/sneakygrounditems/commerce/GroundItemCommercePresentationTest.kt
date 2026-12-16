@@ -9,12 +9,15 @@ import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.migration.RetiredPriceLog
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
 import com.danidipp.sneakygrounditems.testutil.snapshot
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import com.sneakyeconomy.api.Account
+import com.sneakyeconomy.api.AccountType
+import com.sneakyeconomy.api.Charge
 import com.sneakyeconomy.api.Counter
 import com.sneakyeconomy.api.ShortfallText
 import com.sneakyeconomy.api.Posted
@@ -435,6 +438,106 @@ class GroundItemCommercePresentationTest {
         assertFalse("out of stock" in notice, notice)
     }
 
+    @Test fun aWinningsSaleTakesOnlyTheBuyersWinningsAndBecomesAGoldPaymentCollectedIntoTheWallet() {
+        val f = Fixture()
+        val winnings = f.winningsSale()
+        f.economy.set(winnings, 30_000)
+        f.economy.cash[f.buyer] = 50_000
+        f.economy.set(f.buyerWallet, 50_000)
+        f.economy.set(Account.bank(f.buyer), 1_000_000)
+
+        f.buy()
+
+        assertEquals(25_000, f.economy.get(buyAccount))
+        assertEquals(5_000, f.economy.get(winnings))
+        assertEquals(50_000, f.economy.cash[f.buyer])
+        assertEquals(50_000, f.economy.get(f.buyerWallet))
+        assertEquals(1_000_000, f.economy.get(Account.bank(f.buyer)))
+        val charge = f.economy.charges.single()
+        assertEquals(listOf<Charge.Source>(Charge.Source.Own(WinningsAccount.PONY.typeId)), charge.first())
+        assertFalse(charge.coins(), "cash never pays a winnings price")
+        assertFalse(charge.wallet(), "the wallet never pays a winnings price")
+        assertEquals(buyAccount, charge.to())
+        assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
+        assertEquals(StoredPrice.Winnings(WinningsAccount.PONY, 10), f.persistence.getStoredPrice(f.display))
+        assertEquals(listOf(CoinModels.GOLD), f.paymentModels)
+        verify(f.player).sendMessage(
+            Component.text("You bought ", NamedTextColor.YELLOW)
+                .append(Component.text("Bread"))
+                .append(Component.text(" for ", NamedTextColor.YELLOW))
+                .append(Component.text("10 Princess Dollars", NamedTextColor.GOLD)),
+        )
+
+        f.persistence.setSaleMagicItemId(f.display, null)
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet))
+        assertEquals(-25_000, f.economy.get(collectAccount))
+        verify(f.collector).sendMessage(
+            Component.text("You gained ", NamedTextColor.YELLOW).append(Component.text("10 Gold", NamedTextColor.GOLD))
+                .append(Component.text(" into your wallet", NamedTextColor.YELLOW)),
+        )
+        verify(f.display).remove()
+    }
+
+    @Test fun aBuyerWhoseWinningsFallShortIsToldSoAndNothingElsePays() {
+        val f = Fixture()
+        val winnings = f.winningsSale()
+        f.economy.set(winnings, 1_000)
+        f.economy.set(f.buyerWallet, 1_000_000)
+
+        f.buy()
+
+        assertStillForSale(f)
+        assertEquals(1_000, f.economy.get(winnings))
+        assertEquals(1_000_000, f.economy.get(f.buyerWallet))
+        verify(f.player).sendMessage(Component.text(WinningsAccount.PONY.notEnough, NamedTextColor.RED))
+        val shortfall = Counter.Shortfall(
+            FakeEconomy.COIN.amount(25_000), FakeEconomy.COIN.amount(24_000), Optional.empty(), Optional.empty(), Optional.empty(),
+        )
+        verify(f.player).sendMessage(ShortfallText.lines(shortfall).single().color(NamedTextColor.RED))
+    }
+
+    @Test fun aSaleInWinningsThatNoPluginHereRegistersCannotBeBought() {
+        val f = Fixture()
+        f.winningsSale(WinningsAccount.CASINO, registered = false)
+        f.economy.set(f.buyerWallet, 1_000_000)
+
+        f.buy()
+
+        assertStillForSale(f)
+        assertEquals(1_000_000, f.economy.get(f.buyerWallet))
+        verify(f.player).sendMessage(Component.text("Space Vegas Dollars can't be spent on this server", NamedTextColor.RED))
+    }
+
+    @Test fun aCoinPriceDoesNotRepriceAWinningsSale() {
+        val f = Fixture()
+        f.winningsSale()
+        doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
+
+        val result = f.commerce.sellGroundItem(f.player, f.display, StoredPrice.Coins("gold", 10))
+
+        assertFalse(result.success)
+        assertEquals(Component.text("That item is priced in Princess Dollars; only a Banker Price Gun reprices it"), result.message)
+        assertEquals(StoredPrice.Winnings(WinningsAccount.PONY, 10), f.persistence.getStoredPrice(f.display))
+    }
+
+    @Test fun aRestockedWinningsSaleGoesBackUpInWinnings() {
+        val f = Fixture()
+        val winnings = f.winningsSale()
+        f.economy.set(winnings, 30_000)
+        f.persistence.setRestocked(f.display, true)
+        f.buy()
+        f.collectorCarriesTheItem()
+
+        f.commerce.redeemPaymentDisplay(f.collector, f.display)
+
+        assertEquals(25_000, f.economy.get(f.collectorWallet))
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.listing))
+        assertEquals(StoredPrice.Winnings(WinningsAccount.PONY, 10), f.persistence.getStoredPrice(f.listing))
+        assertTrue(f.persistence.isRestocked(f.listing))
+    }
+
     private fun assertStillForSale(f: Fixture) {
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         assertSame(f.original, f.stack)
@@ -539,6 +642,16 @@ class GroundItemCommercePresentationTest {
             doReturn(playerInventory).`when`(collector).inventory
             doReturn(sneaking).`when`(collector).isSneaking
             doReturn(playerLocation).`when`(collector).location
+        }
+
+        /**
+         * The display is for sale for 10 gold of the buyer's [account], whose type a plugin here registered when
+         * [registered]; answers the buyer's account of it.
+         */
+        fun winningsSale(account: WinningsAccount = WinningsAccount.PONY, registered: Boolean = true): Account {
+            if (registered) economy.register(AccountType.of(account.typeId, AccountType.Owner.CHARACTER))
+            persistence.setStoredPrice(display, StoredPrice.Winnings(account, 10))
+            return Account.of(account.typeId, UUID.fromString(buyerWallet.key()))
         }
 
         fun soldOutSign() {

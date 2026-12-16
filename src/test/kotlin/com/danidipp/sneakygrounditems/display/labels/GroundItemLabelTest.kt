@@ -2,6 +2,7 @@ package com.danidipp.sneakygrounditems.display.labels
 
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.block.BlockFace
@@ -35,6 +36,15 @@ class GroundItemLabelTest {
             .append(Component.text(" each)", NamedTextColor.YELLOW))
         assertEquals(Component.text("3x ").append(Component.text("Bread")).append(Component.newline()).append(cost), label.text)
         assertEquals(BlockFace.NORTH, label.face)
+    }
+
+    @Test fun aWinningsSaleShowsItsNotesAndItsPaymentShowsGold() {
+        val price = StoredPrice.Winnings(WinningsAccount.PONY, 10_000)
+        val sale = GroundItemLabel.derive(GroundItemState.SALE, Component.text("Note"), 1, price, BlockFace.UP)!!
+        val cost = Component.text("10k ", NamedTextColor.GOLD).append(Component.text("Princess Dollars", NamedTextColor.GOLD))
+        assertEquals(Component.text("1x ").append(Component.text("Note")).append(Component.newline()).append(cost), sale.text)
+        val payment = GroundItemLabel.derive(GroundItemState.PAYMENT, Component.empty(), 1, price, BlockFace.UP)
+        assertEquals(Component.text("10k Gold"), payment?.text)
     }
 
     @Test fun paymentShowsThePriceInTheCoinItWasSetIn() {

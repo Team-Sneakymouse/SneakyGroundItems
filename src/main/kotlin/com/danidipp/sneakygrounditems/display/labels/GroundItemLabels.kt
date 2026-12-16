@@ -287,7 +287,7 @@ private class BukkitLabelEnvironment(
             built = true
             // Priced in diamond or mythril: no label, and RetiredPriceLog has logged it.
             if (state != GroundItemState.STOLEN && money.isRetired(price)) null
-            else derive(item, state, showoff, price as? StoredPrice.Coins, face)
+            else derive(item, state, showoff, price, face)
         }
         if (!built) probe?.count("labels.reused")
         return label
@@ -298,7 +298,7 @@ private class BukkitLabelEnvironment(
         item: ItemDisplay,
         state: GroundItemState,
         showoff: Boolean,
-        price: StoredPrice.Coins?,
+        price: StoredPrice?,
         face: BlockFace?,
     ): GroundItemLabel? {
         val deriveStarted = probe?.start() ?: 0L

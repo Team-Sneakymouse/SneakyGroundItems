@@ -134,7 +134,11 @@ internal class FakeEconomy : Books, Counter {
     override fun homeLater(player: UUID, currency: Currency): CompletableFuture<Optional<Account>> =
         CompletableFuture.completedFuture(Optional.ofNullable(wearing[player]?.let(Account::wallet)))
 
-    override fun own(player: UUID, typeId: String): Account = Account.of(typeId, worn(player))
+    override fun own(player: UUID, typeId: String): Account {
+        val character = worn(player)
+        require(typeId in types) { "no plugin registered the account type $typeId" }
+        return Account.of(typeId, character)
+    }
 
     override fun funds(player: UUID, currency: Currency): Money =
         currency.amount((cash[player] ?: 0) + get(Account.wallet(worn(player))))
@@ -150,7 +154,7 @@ internal class FakeEconomy : Books, Counter {
         val parts = mutableListOf<Counter.Part>()
         for (source in charge.first()) {
             val account = when (source) {
-                is Charge.Source.Own -> Account.of(source.typeId(), character)
+                is Charge.Source.Own -> own(player, source.typeId())
                 is Charge.Source.Of -> source.account()
                 else -> error("unknown source $source")
             }
@@ -202,7 +206,14 @@ internal class FakeEconomy : Books, Counter {
         val player = charge.player()
         val carried = cash[player] ?: 0
         val inWallet = get(Account.wallet(worn(player)))
-        val have = (if (charge.coins()) carried else 0) + (if (charge.wallet()) inWallet else 0)
+        val named = charge.first().sumOf { source ->
+            when (source) {
+                is Charge.Source.Own -> get(own(player, source.typeId()))
+                is Charge.Source.Of -> get(source.account())
+                else -> error("unknown source $source")
+            }
+        }
+        val have = named + (if (charge.coins()) carried else 0) + (if (charge.wallet()) inWallet else 0)
         val missing = charge.price().amount() - have
         if (missing <= 0) return Optional.empty()
         return Optional.of(
@@ -210,7 +221,7 @@ internal class FakeEconomy : Books, Counter {
                 charge.price(), COIN.amount(missing),
                 if (charge.coins()) Optional.of(COIN.amount(carried)) else Optional.empty(),
                 if (charge.wallet()) Optional.of(COIN.amount(inWallet)) else Optional.empty(),
-                Optional.of(COIN.amount(get(Account.bank(player)))),
+                if (charge.coins() || charge.wallet()) Optional.of(COIN.amount(get(Account.bank(player)))) else Optional.empty(),
             ),
         )
     }
