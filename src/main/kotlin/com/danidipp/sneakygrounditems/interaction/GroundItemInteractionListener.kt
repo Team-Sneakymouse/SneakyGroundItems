@@ -14,6 +14,12 @@ internal class GroundItemInteractionListener(
     private val interactionService: GroundItemInteractionService,
 ) : Listener {
     @EventHandler
+    fun onPlayerDropItemEarly(event: PlayerDropItemEvent) {
+        interactionService.checkPlayerDropItem(event)
+    }
+
+    // MONITOR: a drop cancelled at any priority gives the stack back to the player, so nothing may be placed before that is settled.
+    @EventHandler(priority = EventPriority.MONITOR)
     fun onPlayerDropItem(event: PlayerDropItemEvent) {
         interactionService.handlePlayerDropItem(event)
     }
