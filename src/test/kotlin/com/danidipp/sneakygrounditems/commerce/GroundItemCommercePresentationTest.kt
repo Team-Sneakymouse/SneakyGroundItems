@@ -191,6 +191,31 @@ class GroundItemCommercePresentationTest {
         assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
     }
 
+    @Test fun aPriceOrItemChangedWhileTheMenuIsOpenChargesNothingAndShowsTheSaleAsItIsNow() {
+        val changes = listOf<(Fixture) -> Unit>(
+            { it.persistence.setStoredPrice(it.display, StoredPrice.Coins("gold", 11)) },
+            { it.persistence.setStoredPrice(it.display, StoredPrice.Coins("silver", 10)) },
+            { it.stack = it.carried },
+        )
+        for (change in changes) {
+            val f = Fixture()
+            f.economy.set(f.buyerWallet, 1_000_000)
+            val menu = f.menu()
+            change(f)
+            val service = spy(f.commerce)
+            doNothing().`when`(service).openPurchaseMenu(f.player, f.display)
+
+            f.buy(menu, service)
+
+            assertTrue(f.economy.charges.isEmpty())
+            assertEquals(1_000_000, f.economy.get(f.buyerWallet))
+            assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
+            verify(service).openPurchaseMenu(f.player, f.display)
+            verifyNoInteractions(f.inventory)
+            assertFalse(f.runtime.isResolutionPending(f.id))
+        }
+    }
+
     @Test fun aPlotMemberPicksUpForFree() {
         val f = Fixture()
         doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
@@ -658,10 +683,13 @@ class GroundItemCommercePresentationTest {
             persistence.setSaleItemAmount(display, 3)
         }
 
-        fun buy() {
+        /** The purchase menu as it opens now. */
+        fun menu() = PurchaseMenuHolder(id, persistence.getStoredPrice(display) ?: StoredPrice.Coins("gold", 10), stack)
+
+        fun buy(menu: PurchaseMenuHolder = menu(), service: GroundItemCommerceService = commerce) {
             mockStatic(Bukkit::class.java).use { bukkit ->
                 bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(id) }.thenReturn(display)
-                commerce.handlePurchaseConfirmation(player, id)
+                service.handlePurchaseConfirmation(player, menu)
             }
         }
 

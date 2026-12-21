@@ -152,7 +152,7 @@ internal class GroundItemCommerceService(
     fun openPurchaseMenu(player: Player, display: ItemDisplay) {
         val price = salePrice(player, display) ?: return
 
-        val holder = PurchaseMenuHolder(display.uniqueId)
+        val holder = PurchaseMenuHolder(display.uniqueId, price.stored, display.itemStack.clone())
         val inventory = Bukkit.createInventory(holder, PurchaseMenuSpec.size, PurchaseMenuSpec.title)
         holder.bind(inventory)
 
@@ -167,9 +167,11 @@ internal class GroundItemCommerceService(
      * A purchase. The buyer pays the price into the world account [GroundItemMoney.BUY]; only then does the display
      * become a payment display holding the price, and the item goes to the buyer (what does not fit drops at their
      * feet). Everything happens on the server thread in this one call, so a second click on the same item, in the same
-     * tick or later, finds it sold.
+     * tick or later, finds it sold. When the price or the item is no longer what the [menu] shows, nothing is charged
+     * and the menu opens again as the sale is now.
      */
-    fun handlePurchaseConfirmation(player: Player, displayUuid: UUID) {
+    fun handlePurchaseConfirmation(player: Player, menu: PurchaseMenuHolder) {
+        val displayUuid = menu.displayUuid
         val display = persistence.resolveDisplay(displayUuid)
         if (display == null || !display.isValid || !persistence.isGroundItemDisplay(display) || persistence.getGroundItemState(display) != GroundItemState.SALE) {
             player.closeInventory()
@@ -193,6 +195,11 @@ internal class GroundItemCommerceService(
                 player.closeInventory()
                 effectsService.playUiSound(player, "lom:buy")
                 completeSalePickup(player, display, price, payment = false)
+                return
+            }
+
+            if (price.stored != menu.shownPrice || display.itemStack != menu.shownStack) {
+                openPurchaseMenu(player, display)
                 return
             }
 
