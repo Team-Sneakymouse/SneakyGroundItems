@@ -216,6 +216,43 @@ class GroundItemCommercePresentationTest {
         }
     }
 
+    @Test fun aRestockNeverTakesTheHatTheCollectorWears() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(null).`when`(f.collectorInventory).getItem(0)
+        doReturn(f.carried).`when`(f.collectorInventory).getItem(39)
+        doReturn(arrayOfNulls<ItemStack>(41).also { it[39] = f.carried }).`when`(f.collectorInventory).contents
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        f.assertNotRestocked()
+    }
+
+    @Test fun aRestockNeverTakesAMenuButton() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(true).`when`(f.metadata).isMenuItem(f.carried)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        f.assertNotRestocked()
+    }
+
+    @Test fun aRestockTakesTheItemFromTheOffHand() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(null).`when`(f.collectorInventory).getItem(0)
+        doReturn(f.carried).`when`(f.collectorInventory).getItem(40)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.listing))
+        verify(f.collectorInventory).setItem(40, null)
+    }
+
     @Test fun aPlotMemberPicksUpForFree() {
         val f = Fixture()
         doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
@@ -611,7 +648,6 @@ class GroundItemCommercePresentationTest {
          * main hand; a listing put back up spawns as [listing], tagged as the real spawn tags it.
          */
         fun collectorCarriesTheItem() {
-            doReturn(arrayOf<ItemStack?>(carried)).`when`(collectorInventory).contents
             doReturn(carried).`when`(collectorInventory).getItem(0)
             val hand = mock(ItemStack::class.java)
             doReturn(true).`when`(hand).isEmpty
@@ -658,7 +694,6 @@ class GroundItemCommercePresentationTest {
         /** The collector carries nothing of the sold item; [emptyHand] says whether their main hand is empty. */
         fun collectorCarries(sneaking: Boolean = false, emptyHand: Boolean = true) {
             val playerInventory = mock(org.bukkit.inventory.PlayerInventory::class.java)
-            doReturn(arrayOfNulls<ItemStack>(0)).`when`(playerInventory).contents
             val hand = mock(ItemStack::class.java)
             doReturn(emptyHand).`when`(hand).isEmpty
             doReturn(hand).`when`(playerInventory).itemInMainHand
@@ -675,6 +710,12 @@ class GroundItemCommercePresentationTest {
             if (registered) economy.register(AccountType.of(account.typeId, AccountType.Owner.CHARACTER))
             persistence.setStoredPrice(display, StoredPrice.Winnings(account, 10))
             return Account.of(account.typeId, UUID.fromString(buyerWallet.key()))
+        }
+
+        fun assertNotRestocked() {
+            assertFalse(removed, "the sign stays")
+            assertFalse(persistence.isGroundItemDisplay(listing), "nothing was put up")
+            verify(collectorInventory, never()).setItem(anyInt(), any())
         }
 
         fun soldOutSign() {

@@ -14,6 +14,11 @@ internal class GroundItemMetadataService {
     private val groundItemSellableKey = NamespacedKey("magicspells", "magicspellpermanentdata_grounditem_sellable")
     private val groundItemPlaceableKey = NamespacedKey("magicspells", "magicspellpermanentdata_grounditem_placeable")
 
+    /** SneakyInventoryUtils' mark on its menu buttons, worn hats included; it deletes marked stacks from the inventory. */
+    private val menuItemKey = NamespacedKey("sneakyinventoryutils", "guiitem")
+
+    fun isMenuItem(stack: ItemStack): Boolean = stack.itemMeta?.persistentDataContainer?.has(menuItemKey) == true
+
     fun isSoulbound(stack: ItemStack): Boolean {
         val meta = stack.itemMeta ?: return false
         return meta.persistentDataContainer.has(soulboundOwnerKey, PersistentDataType.STRING)
