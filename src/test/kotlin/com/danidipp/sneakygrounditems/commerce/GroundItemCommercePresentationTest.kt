@@ -618,16 +618,14 @@ class GroundItemCommercePresentationTest {
 
         /** The plot the display stands on already has as many sale items as it may. */
         fun plotIsFull() {
-            val chunk = mock(org.bukkit.Chunk::class.java)
             val sale = mock(ItemDisplay::class.java)
             doReturn(FakePersistentDataContainer()).`when`(sale).persistentDataContainer
             doReturn(Location(world, 0.0, 0.0, 0.0)).`when`(sale).location
             doReturn(world).`when`(sale).world
             persistence.tagDisplay(sale)
             persistence.setGroundItemState(sale, GroundItemState.SALE)
-            val entities: Array<org.bukkit.entity.Entity> = Array(com.danidipp.sneakygrounditems.config.Constants.PLOT_SALE_ITEM_LIMIT) { sale }
-            doReturn(entities).`when`(chunk).entities
-            doReturn(arrayOf(chunk)).`when`(world).loadedChunks
+            val sales = List(com.danidipp.sneakygrounditems.config.Constants.PLOT_SALE_ITEM_LIMIT) { sale }
+            doReturn(sales).`when`(world).getEntitiesByClass(ItemDisplay::class.java)
             doReturn(world).`when`(display).world
             doReturn("plot").`when`(locks).plotIdAt(Location(world, 0.0, 0.0, 0.0))
         }

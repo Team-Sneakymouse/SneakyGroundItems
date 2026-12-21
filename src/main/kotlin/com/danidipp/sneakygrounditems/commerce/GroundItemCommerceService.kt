@@ -543,11 +543,9 @@ internal class GroundItemCommerceService(
     private fun plotSaleItemLimitFailure(display: ItemDisplay): Component? {
         val plotId = lockService.plotIdAt(display.location) ?: return null
         val world = display.world
-        val saleItemCount = world.loadedChunks.asSequence()
-            .flatMap { chunk -> chunk.entities.asSequence() }
-            .filterIsInstance<ItemDisplay>()
+        // The world's own entity list, one pass, instead of asking every loaded chunk for its entities.
+        val saleItemCount = world.getEntitiesByClass(ItemDisplay::class.java).asSequence()
             .filter(persistence::isGroundItemDisplay)
-            .filter { it.world == world }
             .filter { GroundItemPolicy.occupiesSaleSlot(persistence.getGroundItemState(it)) }
             .filter { lockService.plotIdAt(it.location) == plotId }
             .count()
