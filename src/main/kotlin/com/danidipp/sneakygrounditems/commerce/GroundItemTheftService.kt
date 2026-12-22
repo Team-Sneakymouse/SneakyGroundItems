@@ -4,6 +4,8 @@ import com.danidipp.sneakygrounditems.SneakyGroundItems
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PaperDisplayLook
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.lyingDown
+import com.danidipp.sneakygrounditems.display.posedFor
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.integration.magicspells.MagicSpellsCommands
 import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
@@ -116,7 +118,7 @@ internal class GroundItemTheftService(
 
     private fun convertToStolen(display: ItemDisplay, snapshot: SaleSnapshot) {
         display.setItemStack(PaperDisplayLook.stackWithModel(STOLEN_ITEM_NOTICE_MODEL))
-        display.transformation = placementService.rescaleTransformation(display.transformation, STOLEN_ITEM_SCALE)
+        display.transformation = placementService.rescaleTransformation(display.transformation, STOLEN_ITEM_SCALE).lyingDown()
         persistence.setSaleSnapshot(display, snapshot)
         persistence.setGroundItemState(display, GroundItemState.STOLEN)
         displayService.ensureDisplayFace(display)
@@ -130,7 +132,7 @@ internal class GroundItemTheftService(
         display.setItemStack(restoredStack)
         display.transformation = copyTransformation(display.transformation).apply {
             scale.set(snapshot.originalScale)
-        }
+        }.posedFor(restoredStack)
         persistence.setGroundItemState(display, GroundItemState.SALE)
         persistence.setSaleSnapshot(display, null)
         persistence.setStoredPrice(display, snapshot.price)

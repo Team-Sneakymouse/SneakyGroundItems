@@ -11,6 +11,8 @@ import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PaperDisplayLook
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.lyingDown
+import com.danidipp.sneakygrounditems.display.posedFor
 import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditService
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
@@ -329,7 +331,7 @@ internal class GroundItemCommerceService(
         return try {
             persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
             display.setItemStack(paymentItem(SOLD_OUT_SIGN_MODEL))
-            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE)
+            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE).lyingDown()
             displayService.ensureDisplayFace(display)
             true
         } catch (failed: RuntimeException) {
@@ -456,7 +458,7 @@ internal class GroundItemCommerceService(
             transformation = placementService.rescaleTransformation(
                 paymentDisplay.transformation,
                 placementService.scaleForStack(replacementStack),
-            ),
+            ).posedFor(replacementStack),
             face = face,
         )
 
@@ -644,7 +646,7 @@ internal class GroundItemCommerceService(
         val originalStack = display.itemStack.clone()
 
         display.setItemStack(paymentItem(CoinModels.forPrice(price)))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE).lyingDown()
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))

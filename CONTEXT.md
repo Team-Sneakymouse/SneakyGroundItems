@@ -12,6 +12,10 @@ _Avoid_: Sellable item, listed ground item
 A normal ground item with any lock mode: temporary, permanent, or plot. Any of them can also be a **showoff lock** (the Price Gun's Showoff mode), which keeps showing the item's name as a ground-item label; unlocking or lock expiry ends it.
 _Avoid_: Bound item
 
+**Standing item**:
+A ground item that stands upright on a floor, its front to whoever put it down, although its `fixed` view faces out of an item frame. Its MagicItem says so with `pdc-permanent` `grounditem_stand`: the height of that view and, optionally, its depth, in blocks at ground scale 1 (`"1.12 0.4"`), measured from the model so it touches the floor exactly. On walls and ceilings it hangs like any other item. While its coin, stolen-item notice or sold-out sign is shown, that lies flat on the same spot. The setting is read again whenever the item loads, so copies put down earlier stand up too.
+_Avoid_: Upright item
+
 **Nearby ground item**:
 A loaded ground-item display whose location lies within a three-dimensional spherical radius centered on the player. Each display counts once regardless of its represented stack amount, and counting never loads chunks.
 _Avoid_: Horizontally nearby ground item
