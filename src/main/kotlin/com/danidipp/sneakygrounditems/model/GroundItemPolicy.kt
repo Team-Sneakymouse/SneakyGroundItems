@@ -18,6 +18,7 @@ internal object GroundItemPolicy {
             eligibility.hasMagicItemId &&
             eligibility.magicItemResolves &&
             !eligibility.hasExpiry &&
+            !eligibility.isDragonCoinItem &&
             eligibility.hasFullDurability
     }
 
@@ -39,5 +40,6 @@ internal object GroundItemPolicy {
         val magicItemResolves: Boolean,
         val hasExpiry: Boolean,
         val hasFullDurability: Boolean,
+        val isDragonCoinItem: Boolean = false,
     )
 }
