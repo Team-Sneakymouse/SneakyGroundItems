@@ -50,6 +50,7 @@ internal class GroundItemTheftService(
                 hasMagicItemId = magicItemId != null,
                 magicItemResolves = originalMagicItemResolves,
                 hasExpiry = metadataService.hasExpiry(stack),
+                isDragonCoinItem = metadataService.isDragonCoinItem(stack),
                 hasFullDurability = metadataService.hasFullDurability(stack),
             )
         if (!GroundItemPolicy.canSteal(eligibility)) {

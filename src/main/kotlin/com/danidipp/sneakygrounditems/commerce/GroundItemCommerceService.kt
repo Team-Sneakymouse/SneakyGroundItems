@@ -69,6 +69,10 @@ internal class GroundItemCommerceService(
         if (!GroundItemPolicy.canSell(state)) {
             return GroundItemCommandResult(false, Component.text("Only normal and sale ground items can be sold"))
         }
+        // for admins too: the buyer would lose it as soon as its owner calls it back
+        if (metadataService.isDragonCoinItem(display.itemStack)) {
+            return GroundItemCommandResult(false, Component.text("Dragon Coin items cannot be sold"))
+        }
         if (state == GroundItemState.NORMAL && metadataService.hasExpiry(display.itemStack)) {
             return GroundItemCommandResult(false, Component.text("Ground items with an expiry cannot be sold"))
         }
