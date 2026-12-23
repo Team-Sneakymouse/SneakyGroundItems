@@ -48,6 +48,19 @@ class GroundItemMetadataServiceTest {
         assertTrue(service.isMenuItem(stack))
     }
 
+    @Test
+    fun aDragonCoinItemIsToldByItsMarker() {
+        assertFalse(service.isDragonCoinItem(FakePersistentDataHolder()))
+        val marked = FakePersistentDataHolder().apply {
+            persistentDataContainer.set(NamespacedKey("magicspells", "magicspellpermanentdata_dragon_coin_item"), PersistentDataType.STRING, "true")
+        }
+        assertTrue(service.isDragonCoinItem(marked))
+        val present = FakePersistentDataHolder().apply {
+            persistentDataContainer.set(NamespacedKey("sneakywrappingpaper", "dragon_gift"), PersistentDataType.STRING, "some-id")
+        }
+        assertTrue(service.isDragonCoinItem(present))
+    }
+
     private fun holderWithPlaceableValue(value: String): FakePersistentDataHolder {
         return FakePersistentDataHolder().apply {
             persistentDataContainer.set(placeableKey, PersistentDataType.STRING, value)

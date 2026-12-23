@@ -11,6 +11,8 @@ import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PaperDisplayLook
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.lyingDown
+import com.danidipp.sneakygrounditems.display.posedFor
 import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditService
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
@@ -66,6 +68,10 @@ internal class GroundItemCommerceService(
         val state = persistence.getGroundItemState(display)
         if (!GroundItemPolicy.canSell(state)) {
             return GroundItemCommandResult(false, Component.text("Only normal and sale ground items can be sold"))
+        }
+        // for admins too: the buyer would lose it as soon as its owner calls it back
+        if (metadataService.isDragonCoinItem(display.itemStack)) {
+            return GroundItemCommandResult(false, Component.text("Dragon Coin items cannot be sold"))
         }
         if (state == GroundItemState.NORMAL && metadataService.hasExpiry(display.itemStack)) {
             return GroundItemCommandResult(false, Component.text("Ground items with an expiry cannot be sold"))
@@ -336,7 +342,7 @@ internal class GroundItemCommerceService(
         return try {
             persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
             display.setItemStack(paymentItem(SOLD_OUT_SIGN_MODEL))
-            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE)
+            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE).lyingDown()
             displayService.ensureDisplayFace(display)
             true
         } catch (failed: RuntimeException) {
@@ -463,7 +469,7 @@ internal class GroundItemCommerceService(
             transformation = placementService.rescaleTransformation(
                 paymentDisplay.transformation,
                 placementService.scaleForStack(replacementStack),
-            ),
+            ).posedFor(replacementStack),
             face = face,
         )
 
@@ -650,7 +656,7 @@ internal class GroundItemCommerceService(
         val originalStack = display.itemStack.clone()
 
         display.setItemStack(paymentItem(CoinModels.forPrice(price)))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE).lyingDown()
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))
