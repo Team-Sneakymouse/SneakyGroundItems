@@ -213,7 +213,7 @@ internal class GroundItemCommerceService(
 
             val winnings = (price.stored as? StoredPrice.Winnings)?.account
             val paid = try {
-                money.buy(player.uniqueId, price.money, winnings)
+                money.buy(player.uniqueId, price.money, winnings, itemName(display))
             } catch (unregistered: IllegalArgumentException) {
                 // No plugin here registered the winnings account type (SneakyCasino does not run on every server).
                 if (winnings == null) throw unregistered
@@ -240,6 +240,13 @@ internal class GroundItemCommerceService(
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
+    }
+
+    private fun itemName(display: ItemDisplay): String {
+        val stack: org.bukkit.inventory.ItemStack? = display.itemStack
+        val shown: Component = stack?.effectiveName() ?: return ""
+        val name = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(shown)
+        return if (stack.amount > 1) "$name x${stack.amount}" else name
     }
 
     /**
