@@ -56,10 +56,10 @@ internal class GroundItemMoney(
      * registered that account type. [item] is what is bought, in words, for a payer of the economy that pays in the
      * buyer's place and lists it (statement 102).
      */
-    fun buy(buyer: UUID, price: Money, winnings: WinningsAccount? = null, item: String = ""): Counter.Paid =
+    fun buy(buyer: UUID, price: Money, winnings: WinningsAccount?, item: String): Counter.Paid =
         counter.charge(buyCharge(buyer, price, winnings).purchase(MERCHANT, item))
 
-    /** What the buyer lacks for [price], asked with the charge [buy] makes. */
+    /** What the buyer lacks for [price], asked with the charge [buy] makes, without its words. */
     fun shortfall(buyer: UUID, price: Money, winnings: WinningsAccount? = null): Optional<Counter.Shortfall> =
         counter.shortfall(buyCharge(buyer, price, winnings))
 
