@@ -6,6 +6,7 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import com.danidipp.sneakygrounditems.command.Command
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
@@ -213,7 +214,7 @@ internal class GroundItemCommerceService(
 
             val winnings = (price.stored as? StoredPrice.Winnings)?.account
             val paid = try {
-                money.buy(player.uniqueId, price.money, winnings)
+                money.buy(player.uniqueId, price.money, winnings, itemName(display))
             } catch (unregistered: IllegalArgumentException) {
                 // No plugin here registered the winnings account type (SneakyCasino does not run on every server).
                 if (winnings == null) throw unregistered
@@ -240,6 +241,13 @@ internal class GroundItemCommerceService(
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
+    }
+
+    /** What is for sale in words, for whoever pays: "Top Hat", or "Top Hat x2" for a stack. */
+    private fun itemName(display: ItemDisplay): String {
+        val stack = display.itemStack
+        val name = PlainTextComponentSerializer.plainText().serialize(stack.effectiveName())
+        return if (stack.amount > 1) "$name x${stack.amount}" else name
     }
 
     /**
