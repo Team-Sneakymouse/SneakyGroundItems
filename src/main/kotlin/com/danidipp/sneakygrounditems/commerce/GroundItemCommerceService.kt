@@ -6,6 +6,7 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import com.danidipp.sneakygrounditems.command.Command
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
@@ -242,10 +243,10 @@ internal class GroundItemCommerceService(
         }
     }
 
+    /** What is for sale in words, for whoever pays: "Top Hat", or "Top Hat x2" for a stack. */
     private fun itemName(display: ItemDisplay): String {
-        val stack: org.bukkit.inventory.ItemStack? = display.itemStack
-        val shown: Component = stack?.effectiveName() ?: return ""
-        val name = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(shown)
+        val stack = display.itemStack
+        val name = PlainTextComponentSerializer.plainText().serialize(stack.effectiveName())
         return if (stack.amount > 1) "$name x${stack.amount}" else name
     }
 

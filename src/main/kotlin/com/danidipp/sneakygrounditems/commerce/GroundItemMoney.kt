@@ -53,17 +53,11 @@ internal class GroundItemMoney(
      * The buyer pays [price] into the world account [BUY]: carried cash first, then the worn character's wallet, never
      * the bank. A price in [winnings] takes the worn character's account of that type only (the economy has the notes
      * of it they carry pay first), never cash, wallet or bank. Throws [IllegalArgumentException] when no plugin here
-     * registered that account type. [item]: its name, for the payer's list.
+     * registered that account type. [item] is what is bought, in words, for a payer of the economy that pays in the
+     * buyer's place and lists it (statement 102).
      */
     fun buy(buyer: UUID, price: Money, winnings: WinningsAccount? = null, item: String = ""): Counter.Paid =
-        counter.charge(named(buyCharge(buyer, price, winnings), item))
-
-    /** Says in words what is bought, for whoever pays (`Charge.purchase`; a SneakyEconomy from before it isn't told). */
-    private fun named(charge: Charge, item: String): Charge = try {
-        Charge::class.java.getMethod("purchase", String::class.java, String::class.java).invoke(charge, "Player shop", item) as Charge
-    } catch (older: ReflectiveOperationException) {
-        charge
-    }
+        counter.charge(buyCharge(buyer, price, winnings).purchase(MERCHANT, item))
 
     /** What the buyer lacks for [price], asked with the charge [buy] makes. */
     fun shortfall(buyer: UUID, price: Money, winnings: WinningsAccount? = null): Optional<Counter.Shortfall> =
@@ -81,6 +75,9 @@ internal class GroundItemMoney(
         const val BUY = "sneakygrounditems:buy"
         const val COLLECT = "sneakygrounditems:collect"
         private const val GOLD = "gold"
+
+        /** Who sells, as a payer's list names every sale on the ground. */
+        private const val MERCHANT = "Player shop"
 
         /** What a player is told when the economy refused something. */
         fun refusal(posted: Posted): String = when (posted) {
