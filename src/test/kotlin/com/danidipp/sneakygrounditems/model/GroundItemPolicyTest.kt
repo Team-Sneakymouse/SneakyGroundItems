@@ -15,6 +15,16 @@ class GroundItemPolicyTest {
     }
 
     @Test
+    fun aCoinPriceNeverReplacesAWinningsPrice() {
+        val winnings = StoredPrice.Winnings(WinningsAccount.PONY, 10)
+        assertFalse(GroundItemPolicy.canReprice(winnings, StoredPrice.Coins("gold", 10)))
+        assertTrue(GroundItemPolicy.canReprice(winnings, StoredPrice.Winnings(WinningsAccount.CASINO, 5)))
+        assertTrue(GroundItemPolicy.canReprice(StoredPrice.Coins("gold", 10), winnings))
+        assertTrue(GroundItemPolicy.canReprice(StoredPrice.Coins("gold", 10), StoredPrice.Coins("penny", 1)))
+        assertTrue(GroundItemPolicy.canReprice(null, StoredPrice.Coins("gold", 1)))
+    }
+
+    @Test
     fun stealRequiresARecreatableFungibleSale() {
         val eligible = GroundItemPolicy.StealEligibility(
             state = GroundItemState.SALE,
@@ -29,6 +39,7 @@ class GroundItemPolicyTest {
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasMagicItemId = false)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(magicItemResolves = false)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasExpiry = true)))
+        assertFalse(GroundItemPolicy.canSteal(eligible.copy(isDragonCoinItem = true)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasFullDurability = false)))
     }
 

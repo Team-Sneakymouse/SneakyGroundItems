@@ -40,3 +40,25 @@ magic-items:
         pdc-permanent:
             store_value_currency: "gold"
             store_value_amount: "1000"
+
+    # Banker Price Gun (SneakyEconomy statement 101): a banker sells for winnings. Staff hand it out. Behaviour:
+    # pricegun/BankerGunService. Like the Price Gun, its lore after the last blank line is replaced per gun
+    # (BankerGunSettings.loreLines); the block here shows the defaults (5 Princess Dollars per stack, pony winnings).
+    # No store value: it is not bought or sold for coin.
+    item-pricegun-banker:
+        type: "paper"
+        item-model: "lom:price_gun_banker"
+        name: "&aBanker Price Gun"
+        max-stack-size: 1
+        ignored-attributes:
+            - lore
+        lore:
+            - "&7Sells items on your plots for a buyer's winnings:"
+            - "&7Princess Dollars (pony winnings) or"
+            - "&7Space Vegas Dollars (casino winnings)."
+            - "&f\uE001&7 a ground item: Put it up for sale"
+            - "&f<key:key.swapOffhand>&7 Choose the winnings and price"
+            - "&eShift+&f<key:key.swapOffhand>&7 Copy the price of a winnings sale"
+            - ""
+            - "&7Price: &e5 Princess Dollars"
+            - "&7Paid from: &dpony winnings"

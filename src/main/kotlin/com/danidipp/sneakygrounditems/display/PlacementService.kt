@@ -34,7 +34,7 @@ internal class PlacementService(
 
         return Placement(
             location = anchor,
-            transformation = transformationForFace(hitFace, playerYaw, stackScale),
+            transformation = transformationForFace(hitFace, playerYaw, stackScale).posedFor(stack),
             face = hitFace,
         )
     }
@@ -78,7 +78,7 @@ internal class PlacementService(
         currentStack.amount += mergeAmount
         val newScale = scaleForStack(currentStack)
         mergeTarget.setItemStack(currentStack)
-        mergeTarget.transformation = rescaleTransformation(mergeTarget.transformation, newScale)
+        mergeTarget.transformation = rescaleTransformation(mergeTarget.transformation, newScale).posedFor(currentStack)
 
         return MergeResult(
             display = mergeTarget,
@@ -87,8 +87,16 @@ internal class PlacementService(
         )
     }
 
-    fun selectionRadiusForDisplay(display: ItemDisplay): Double {
-        return (scaleForStack(display.itemStack) / 2.0f)
+    fun selectionRadiusForDisplay(display: ItemDisplay): Double =
+        selectionRadius(displayScale(display), scaleForStack(display.itemStack))
+
+    /**
+     * Half of the size shown. A sale, payment or sign is shown smaller than its stack would be; those keep the easier
+     * target of the stack's own size, up to [Constants.STACK_SELECTION_RADIUS].
+     */
+    internal fun selectionRadius(shownScale: Float, stackScale: Float): Double {
+        val stackRadius = (stackScale / 2.0f).coerceAtMost(Constants.STACK_SELECTION_RADIUS.toFloat())
+        return maxOf(shownScale / 2.0f, stackRadius)
             .coerceIn(Constants.MIN_SELECTION_RADIUS.toFloat(), Constants.MAX_SELECTION_RADIUS.toFloat())
             .toDouble()
     }
@@ -124,7 +132,7 @@ internal class PlacementService(
 
     fun deriveFace(display: ItemDisplay): BlockFace {
         val direction = Vector3d(0.0, 0.0, 1.0)
-        display.transformation.leftRotation.transform(direction)
+        display.transformation.lyingDown().leftRotation.transform(direction)
 
         return BlockFace.entries
             .filter { it.modX != 0 || it.modY != 0 || it.modZ != 0 }

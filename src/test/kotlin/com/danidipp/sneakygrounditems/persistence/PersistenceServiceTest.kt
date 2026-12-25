@@ -4,6 +4,7 @@ import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.SaleSnapshot
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataHolder
 import com.danidipp.sneakygrounditems.testutil.fakeItemDisplay
 import com.danidipp.sneakygrounditems.testutil.snapshot
@@ -65,6 +66,21 @@ class PersistenceServiceTest {
         val before = data.snapshot()
         assertEquals(StoredPrice.Coins("silver", 42), persistence.getStoredPrice(holder))
         assertEquals(before, data.snapshot(), "reading an old price does not write")
+    }
+
+    @Test
+    fun aWinningsPriceIsWrittenWithItsAccountTypeAsTheCurrencySoAnOlderJarReadsAnUnknownCoin() {
+        val holder = FakePersistentDataHolder()
+        val data = holder.persistentDataContainer
+
+        persistence.setStoredPrice(holder, StoredPrice.Winnings(WinningsAccount.CASINO, 10_000))
+
+        assertEquals("sneakycasino:winnings", data.get(NamespacedKey("sneakygrounditemstest", "ground_item_currency"), PersistentDataType.STRING))
+        assertEquals("10000", data.get(NamespacedKey("sneakygrounditemstest", "ground_item_price"), PersistentDataType.STRING))
+        assertEquals(2, data.keys.size)
+        assertEquals(StoredPrice.Winnings(WinningsAccount.CASINO, 10_000), persistence.getStoredPrice(holder))
+        persistence.setPrice(holder, "sneakyhorses:winnings", 5)
+        assertEquals(StoredPrice.Winnings(WinningsAccount.PONY, 5), persistence.getStoredPrice(holder))
     }
 
     @Test

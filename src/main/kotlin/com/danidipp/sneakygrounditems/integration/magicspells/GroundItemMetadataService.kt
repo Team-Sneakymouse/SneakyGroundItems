@@ -13,6 +13,8 @@ internal class GroundItemMetadataService {
     private val soulboundOwnerKey = NamespacedKey("magicspells", "soulbound_owner")
     private val groundItemSellableKey = NamespacedKey("magicspells", "magicspellpermanentdata_grounditem_sellable")
     private val groundItemPlaceableKey = NamespacedKey("magicspells", "magicspellpermanentdata_grounditem_placeable")
+    private val dragonCoinItemKey = NamespacedKey("magicspells", "magicspellpermanentdata_dragon_coin_item")
+    private val dragonGiftKey = NamespacedKey("sneakywrappingpaper", "dragon_gift")
 
     fun isSoulbound(stack: ItemStack): Boolean {
         val meta = stack.itemMeta ?: return false
@@ -31,6 +33,16 @@ internal class GroundItemMetadataService {
         val rawValue = meta.persistentDataContainer.get(groundItemSellableKey, PersistentDataType.STRING) ?: return false
         return rawValue.trim().equals("false", ignoreCase = true)
     }
+
+    /**
+     * A Dragon Coin item (SneakyDragonCoins): each copy belongs to the account that unlocked it, which can call it back
+     * at any time, and a copy rebuilt from its definition doesn't work. So it can lie on the ground, but not be sold or
+     * stolen there. Nor can a sealed present holding one (SneakyChristmas), whose gift id a rebuild would lose.
+     */
+    fun isDragonCoinItem(stack: ItemStack): Boolean = isDragonCoinItem(stack.itemMeta ?: return false)
+
+    fun isDragonCoinItem(holder: PersistentDataHolder): Boolean = 
+        holder.persistentDataContainer.has(dragonCoinItemKey) || holder.persistentDataContainer.has(dragonGiftKey)
 
     fun isExplicitlyUnplaceable(stack: ItemStack): Boolean {
         val meta = stack.itemMeta ?: return false

@@ -6,11 +6,14 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import com.danidipp.sneakygrounditems.command.Command
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PaperDisplayLook
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.lyingDown
+import com.danidipp.sneakygrounditems.display.posedFor
 import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditService
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
@@ -52,8 +55,8 @@ internal class GroundItemCommerceService(
     private val auditService: GroundItemAuditService,
     private val paymentItem: (NamespacedKey) -> ItemStack = PaperDisplayLook::stackWithModel,
 ) {
-    /** Lists or re-prices [display] for [price], a count of one coin as the seller set it. */
-    fun sellGroundItem(player: Player, display: ItemDisplay, price: StoredPrice.Coins): GroundItemCommandResult {
+    /** Lists or re-prices [display] for [price], a count of one coin (or of a winnings account's gold) as the seller set it. */
+    fun sellGroundItem(player: Player, display: ItemDisplay, price: StoredPrice): GroundItemCommandResult {
         if (price.count > Constants.MAX_SELL_PRICE) {
             return GroundItemCommandResult(false, Component.text("Sell price cannot exceed ${PriceFormat.format(Constants.MAX_SELL_PRICE)}"))
         }
@@ -66,6 +69,10 @@ internal class GroundItemCommerceService(
         val state = persistence.getGroundItemState(display)
         if (!GroundItemPolicy.canSell(state)) {
             return GroundItemCommandResult(false, Component.text("Only normal and sale ground items can be sold"))
+        }
+        // for admins too: the buyer would lose it as soon as its owner calls it back
+        if (metadataService.isDragonCoinItem(display.itemStack)) {
+            return GroundItemCommandResult(false, Component.text("Dragon Coin items cannot be sold"))
         }
         if (state == GroundItemState.NORMAL && metadataService.hasExpiry(display.itemStack)) {
             return GroundItemCommandResult(false, Component.text("Ground items with an expiry cannot be sold"))
@@ -82,6 +89,13 @@ internal class GroundItemCommerceService(
         if (!lockService.isPlotMember(player, display.location)) {
             return GroundItemCommandResult(false, Component.text("You must be a plot member where the ground item is placed"))
         }
+        val current = if (state == GroundItemState.SALE) persistence.getStoredPrice(display) else null
+        if (!GroundItemPolicy.canReprice(current, price)) {
+            return GroundItemCommandResult(
+                false,
+                Component.text("That item is priced in ${current?.let(PriceFormat::name)}; only a Banker Price Gun reprices it"),
+            )
+        }
         if (state != GroundItemState.SALE) {
             val limitFailure = plotSaleItemLimitFailure(display)
             if (limitFailure != null) {
@@ -94,16 +108,49 @@ internal class GroundItemCommerceService(
         effectsService.playNearbySound(player.location, "lom:sfx.pricegun")
 
         val messageSuffix = if (state == GroundItemState.SALE) {
-            " price updated to ${PriceFormat.coins(price.unit, price.count)}"
+            " price updated to ${PriceFormat.price(price)}"
         } else {
-            " is now for sale for ${PriceFormat.coins(price.unit, price.count)}"
+            " is now for sale for ${PriceFormat.price(price)}"
         }
         val message = display.itemStack.displayName().append(Component.text(messageSuffix, NamedTextColor.YELLOW))
         return GroundItemCommandResult(true, message)
     }
 
-    /** Records [price] on the display as the seller set it: the coin and the count, as before the economy. */
-    fun markGroundItemForSale(display: ItemDisplay, price: StoredPrice.Coins) {
+    /**
+     * The Price Gun's Unlock and Showoff on a sale item: it stops being for sale and becomes a normal ground item again,
+     * unlocked, or showoff-locked when [showoff]. Whoever may reprice a coin sale, or take any sale item back for free,
+     * may do it: the members of its plot. That includes a sale in winnings, since no coin price takes its place. It runs
+     * under the purchase's resolution guard, so an item is either sold or taken off sale, never both.
+     */
+    fun takeOffSale(player: Player, display: ItemDisplay, showoff: Boolean): LockService.Result {
+        val displayUuid = display.uniqueId
+        if (!runtimeState.tryBeginDisplayResolution(displayUuid)) {
+            return LockService.Result(LockService.Outcome.DENIED, Component.text("That ground item is already being changed"))
+        }
+        try {
+            if (!display.isValid || persistence.getGroundItemState(display) != GroundItemState.SALE) {
+                return LockService.Result(LockService.Outcome.DENIED, Component.text("This item is no longer for sale"))
+            }
+            if (!lockService.isPlotMember(player, display.location)) {
+                return LockService.Result(
+                    LockService.Outcome.DENIED,
+                    Component.text("You must be a plot member where the ground item is placed"),
+                )
+            }
+
+            lockService.unlockTarget(display)
+            if (showoff) lockService.lockTarget(player, display, showoff = true)
+            displayService.normalizeDisplay(display) // clears everything of the sale and shows the stack at its full size
+
+            val suffix = if (showoff) " is no longer for sale and is now on show" else " is no longer for sale"
+            return LockService.Result(LockService.Outcome.CHANGED, display.itemStack.displayName().append(Component.text(suffix)))
+        } finally {
+            runtimeState.finishDisplayResolution(displayUuid)
+        }
+    }
+
+    /** Records [price] on the display as the seller set it: the coin (or winnings account) and the count. */
+    fun markGroundItemForSale(display: ItemDisplay, price: StoredPrice) {
         persistence.setGroundItemState(display, GroundItemState.SALE)
         persistence.setStoredPrice(display, price)
         displayService.prepareSaleDisplay(display)
@@ -165,15 +212,24 @@ internal class GroundItemCommerceService(
                 return
             }
 
-            val paid = money.buy(player.uniqueId, price.money)
+            val winnings = (price.stored as? StoredPrice.Winnings)?.account
+            val paid = try {
+                money.buy(player.uniqueId, price.money, winnings, itemName(display))
+            } catch (unregistered: IllegalArgumentException) {
+                // No plugin here registered the winnings account type (SneakyCasino does not run on every server).
+                if (winnings == null) throw unregistered
+                refuse(player, "${winnings.currencyName} can't be spent on this server")
+                return
+            }
             if (!paid.paid()) {
                 val refused = paid.refused()
                 if (refused.isPresent) {
                     refuse(player, GroundItemMoney.refusal(refused.get()))
                 } else {
-                    val lines = money.shortfall(player.uniqueId, price.money)
+                    val shortfall = money.shortfall(player.uniqueId, price.money, winnings)
                         .map { ShortfallText.lines(it) }
                         .orElseGet { listOf(Component.text("You need ${PriceFormat.money(paid.missing())} more to buy this")) }
+                    val lines = if (winnings == null) shortfall else listOf(Component.text(winnings.notEnough)) + shortfall
                     refuse(player, lines.map { it.color(NamedTextColor.RED) })
                 }
                 return
@@ -185,6 +241,13 @@ internal class GroundItemCommerceService(
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
+    }
+
+    /** What is for sale in words, for whoever pays: "Top Hat", or "Top Hat x2" for a stack. */
+    private fun itemName(display: ItemDisplay): String {
+        val stack = display.itemStack
+        val name = PlainTextComponentSerializer.plainText().serialize(stack.effectiveName())
+        return if (stack.amount > 1) "$name x${stack.amount}" else name
     }
 
     /**
@@ -206,9 +269,8 @@ internal class GroundItemCommerceService(
                 player.sendMessage("This payment is in a coin the economy does not know and cannot be collected")
                 return
             }
-            val salePrice = stored as? StoredPrice.Coins
             val amount = money.price(stored)
-            if (!isPayment || salePrice == null || amount == null) {
+            if (!isPayment || stored == null || amount == null) {
                 player.sendMessage("This payment item is invalid")
                 return
             }
@@ -240,12 +302,12 @@ internal class GroundItemCommerceService(
             val soldOut: Boolean
             try {
                 plotFull = plotSaleItemLimitFailure(display)
-                restocked = plotFull == null && restoreSoldItemForSale(player, display, salePrice)
+                restocked = plotFull == null && restoreSoldItemForSale(player, display, stored)
             } finally {
                 soldOut = leaveSoldOutSignOrRemove(display, restocked)
             }
             effectsService.playUiSound(player, "lom:buy")
-            player.sendMessage(buildRedeemPaymentMessage(display, salePrice))
+            player.sendMessage(buildRedeemPaymentMessage(display, stored))
             if (soldOut) player.sendMessage(soldOutNotice(plotFull))
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
@@ -281,7 +343,7 @@ internal class GroundItemCommerceService(
         return try {
             persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
             display.setItemStack(paymentItem(SOLD_OUT_SIGN_MODEL))
-            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE)
+            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE).lyingDown()
             displayService.ensureDisplayFace(display)
             true
         } catch (failed: RuntimeException) {
@@ -319,12 +381,12 @@ internal class GroundItemCommerceService(
                 return
             }
 
-            val price = persistence.getStoredPrice(display) as? StoredPrice.Coins
+            val price = persistence.getStoredPrice(display)
             val magicItemId = persistence.getSaleMagicItemId(display)
             val amount = persistence.getSaleItemAmount(display)
             if (price != null && money.isRetired(price)) {
                 displayService.removeDisplay(display)
-                player.sendMessage("This SOLD OUT sign is priced in ${PriceFormat.unitName(price.unit)}, a coin the economy does not know, so it cannot go back up and was taken down")
+                player.sendMessage("This SOLD OUT sign is priced in ${PriceFormat.name(price)}, a coin the economy does not know, so it cannot go back up and was taken down")
                 return
             }
             if (price == null || magicItemId == null || amount == null) {
@@ -353,7 +415,7 @@ internal class GroundItemCommerceService(
             effectsService.playNearbySound(player.location, "lom:sfx.pricegun")
             player.sendMessage(
                 Component.text("Restocked for ", NamedTextColor.YELLOW)
-                    .append(Component.text(PriceFormat.coins(price.unit, price.count), NamedTextColor.GOLD)),
+                    .append(Component.text(PriceFormat.price(price), NamedTextColor.GOLD)),
             )
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
@@ -374,14 +436,13 @@ internal class GroundItemCommerceService(
             player.sendMessage("This item is priced in a coin the economy does not know and cannot be bought")
             return null
         }
-        val coins = stored as? StoredPrice.Coins
         val amount = money.price(stored)
-        if (persistence.getGroundItemState(display) != GroundItemState.SALE || coins == null || amount == null) {
+        if (persistence.getGroundItemState(display) != GroundItemState.SALE || stored == null || amount == null) {
             player.sendMessage("This item is no longer for sale")
             displayService.normalizeDisplay(display)
             return null
         }
-        return SalePrice(coins, amount)
+        return SalePrice(stored, amount)
     }
 
     private fun refuse(player: Player, message: String) = refuse(player, Component.text(message, NamedTextColor.RED))
@@ -398,7 +459,7 @@ internal class GroundItemCommerceService(
      * from the player's inventory and Bag of Holding, and marks the new listing as restocked. False when they do not
      * carry enough of it or it could not be placed; nothing is taken from them then.
      */
-    private fun restoreSoldItemForSale(player: Player, paymentDisplay: ItemDisplay, price: StoredPrice.Coins): Boolean {
+    private fun restoreSoldItemForSale(player: Player, paymentDisplay: ItemDisplay, price: StoredPrice): Boolean {
         val soldMagicItemId = persistence.getSaleMagicItemId(paymentDisplay) ?: return false
         val soldAmount = persistence.getSaleItemAmount(paymentDisplay) ?: return false
         val replacementPlan = buildReplacementPlan(player, soldMagicItemId, soldAmount) ?: return false
@@ -409,7 +470,7 @@ internal class GroundItemCommerceService(
             transformation = placementService.rescaleTransformation(
                 paymentDisplay.transformation,
                 placementService.scaleForStack(replacementStack),
-            ),
+            ).posedFor(replacementStack),
             face = face,
         )
 
@@ -568,7 +629,7 @@ internal class GroundItemCommerceService(
         val pickupLocation = display.location.clone()
 
         if (payment) {
-            convertDisplayToPayment(display, price.coins)
+            convertDisplayToPayment(display, price.stored)
         } else {
             displayService.removeDisplay(display)
         }
@@ -584,17 +645,20 @@ internal class GroundItemCommerceService(
                 Component.text("You bought ", NamedTextColor.YELLOW)
                     .append(stack.displayName())
                     .append(Component.text(" for ", NamedTextColor.YELLOW))
-                    .append(Component.text(PriceFormat.coins(price.coins.unit, price.coins.count), NamedTextColor.GOLD)),
+                    .append(Component.text(PriceFormat.price(price.stored), NamedTextColor.GOLD)),
             )
         }
     }
 
-    /** Turns a sold display into a payment display: the look of its coin, and the price as the seller set it. */
-    private fun convertDisplayToPayment(display: ItemDisplay, price: StoredPrice.Coins) {
+    /**
+     * Turns a sold display into a payment display: the look of its coin, and the price as the seller set it. A winnings
+     * price stays as it is: its payment is that many gold, and keeping it puts a restock back up in winnings.
+     */
+    private fun convertDisplayToPayment(display: ItemDisplay, price: StoredPrice) {
         val originalStack = display.itemStack.clone()
 
-        display.setItemStack(paymentItem(CoinModels.forUnit(price.unit)))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
+        display.setItemStack(paymentItem(CoinModels.forPrice(price)))
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE).lyingDown()
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))
@@ -611,7 +675,7 @@ internal class GroundItemCommerceService(
                     .append(Component.text("${stack.amount}x ", NamedTextColor.YELLOW))
                     .append(stack.displayName())
                     .build(),
-                buildPriceLabel(price.coins, stack.amount),
+                buildPriceLabel(price.stored, stack.amount),
             ),
         )
     }
@@ -641,10 +705,10 @@ internal class GroundItemCommerceService(
         setData(DataComponentTypes.LORE, ItemLore.lore(lore.map { it.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE) }))
     }
 
-    private fun buildPriceLabel(total: StoredPrice.Coins, quantity: Int): Component {
+    private fun buildPriceLabel(total: StoredPrice, quantity: Int): Component {
         val priceLabel = Component.text()
             .append(Component.text("${PriceFormat.format(total.count)} ", NamedTextColor.YELLOW))
-            .append(Component.text(PriceFormat.unitName(total.unit), NamedTextColor.GOLD))
+            .append(Component.text(PriceFormat.name(total), NamedTextColor.GOLD))
 
         if (quantity <= 1) {
             return priceLabel.build()
@@ -657,11 +721,11 @@ internal class GroundItemCommerceService(
             .build()
     }
 
-    /** "You gained 100 Penny into your wallet ...": the price as the seller set it. */
-    private fun buildRedeemPaymentMessage(display: ItemDisplay, price: StoredPrice.Coins): Component {
+    /** "You gained 100 Penny into your wallet ...": the price as the seller set it, in gold for a winnings price. */
+    private fun buildRedeemPaymentMessage(display: ItemDisplay, price: StoredPrice): Component {
         val soldMagicItemId = persistence.getSaleMagicItemId(display)
         val soldAmount = persistence.getSaleItemAmount(display)
-        val gained = PriceFormat.coins(price.unit, price.count)
+        val gained = PriceFormat.payment(price)
         val message = Component.text("You gained ", NamedTextColor.YELLOW)
             .append(Component.text(gained, NamedTextColor.GOLD))
             .append(Component.text(" into your wallet", NamedTextColor.YELLOW))
@@ -683,8 +747,8 @@ internal class GroundItemCommerceService(
             .append(soldStack.displayName())
     }
 
-    /** A sale's price as the seller set it ([coins]) and as money by the economy's unit values now ([money]). */
-    private data class SalePrice(val coins: StoredPrice.Coins, val money: Money)
+    /** A sale's price as the seller set it ([stored]) and as money by the economy's unit values now ([money]). */
+    private data class SalePrice(val stored: StoredPrice, val money: Money)
 
     private data class ReplacementPlan(
         val stack: ItemStack,

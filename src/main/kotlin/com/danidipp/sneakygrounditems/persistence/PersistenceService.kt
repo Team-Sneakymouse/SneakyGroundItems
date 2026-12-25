@@ -4,6 +4,7 @@ import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.model.GroundItemState
 import com.danidipp.sneakygrounditems.model.SaleSnapshot
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
 import org.bukkit.entity.Entity
@@ -27,7 +28,7 @@ internal class PersistenceService(plugin: Plugin) {
     private val faceKey = NamespacedKey(plugin, "ground_item_face")
     private val legacyFaceKey = legacyKey("ground_item_face")
     private val stateKey = NamespacedKey(plugin, "ground_item_state")
-    // The price as the seller set it: a coin's unit id and a count of it.
+    // The price as the seller set it: a coin's unit id (or a winnings account's type id) and a count of it.
     private val unitKey = NamespacedKey(plugin, "ground_item_currency")
     private val countKey = NamespacedKey(plugin, "ground_item_price")
     // Persisted key names predate STOLEN and remain unchanged for PAYMENT compatibility.
@@ -84,12 +85,15 @@ internal class PersistenceService(plugin: Plugin) {
         entity.persistentDataContainer.set(stateKey, PersistentDataType.STRING, state.id)
     }
 
-    /** The coin and count; null when they do not read. Reading never writes: a price from before the economy stays as it is. */
+    /**
+     * The coin (or winnings account) and count; null when they do not read. Reading never writes: a price from before
+     * the economy stays as it is.
+     */
     fun getStoredPrice(entity: PersistentDataHolder): StoredPrice? {
         val data = entity.persistentDataContainer
         val unit = data.get(unitKey, PersistentDataType.STRING) ?: return null
         val count = data.get(countKey, PersistentDataType.STRING)?.toLongOrNull()?.takeIf { it >= 0 } ?: return null
-        return StoredPrice.Coins(unit, count)
+        return WinningsAccount.fromTypeId(unit)?.let { StoredPrice.Winnings(it, count) } ?: StoredPrice.Coins(unit, count)
     }
 
     /**
@@ -105,6 +109,10 @@ internal class PersistenceService(plugin: Plugin) {
             }
             is StoredPrice.Coins -> {
                 data.set(unitKey, PersistentDataType.STRING, price.unit)
+                data.set(countKey, PersistentDataType.STRING, price.count.toString())
+            }
+            is StoredPrice.Winnings -> {
+                data.set(unitKey, PersistentDataType.STRING, price.account.typeId)
                 data.set(countKey, PersistentDataType.STRING, price.count.toString())
             }
         }

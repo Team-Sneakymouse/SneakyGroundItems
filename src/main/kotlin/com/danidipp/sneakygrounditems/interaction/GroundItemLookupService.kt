@@ -19,7 +19,7 @@ internal class GroundItemLookupService(
     private val runtimeState: GroundItemRuntimeStateService,
 ) {
     fun findLookedAtGroundItem(player: Player): ItemDisplay? {
-        return findLookedAtGroundItem(player, Constants.INTERACTION_DISTANCE)
+        return findLookedAtGroundItem(player, player.groundItemReach())
     }
 
     fun findLookedAtGroundItem(player: Player, distance: Double): ItemDisplay? {
@@ -28,7 +28,7 @@ internal class GroundItemLookupService(
     }
 
     fun findInteractedGroundItem(event: PlayerInteractEvent): ItemDisplay? {
-        val hitPosition = event.interactionPoint ?: findLookedAtBlockHitPosition(event.player, Constants.INTERACTION_DISTANCE) ?: return null
+        val hitPosition = event.interactionPoint ?: findLookedAtBlockHitPosition(event.player, event.player.groundItemReach()) ?: return null
         return findGroundItemNearHitPosition(event.player, hitPosition)
     }
 

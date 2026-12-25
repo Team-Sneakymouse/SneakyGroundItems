@@ -15,23 +15,37 @@ import org.bukkit.plugin.Plugin
 internal class PriceGunListener(
     private val plugin: Plugin,
     private val service: PriceGunService,
+    private val banker: BankerGunService,
 ) : Listener {
     @EventHandler
     fun onMagicItemClick(event: MagicItemClickEvent) {
-        if (event.itemKey != PriceGunService.ITEM_ID) return
+        val fire: (Player) -> Unit = when (event.itemKey) {
+            PriceGunService.ITEM_ID -> service::fire
+            BankerGunService.ITEM_ID -> banker::fire
+            else -> return
+        }
         if (!event.isRightClick || event.hand != EquipmentSlot.HAND) return
         // Right-clicking an entity (an NPC, a mount) keeps its normal interaction.
         if (event.trigger == MagicItemClickEvent.Trigger.ENTITY) return
         event.isCancelled = true
-        service.fire(event.player)
+        fire(event.player)
     }
 
-    /** With the gun in the main hand, F opens the menu and Shift+F copies a price, instead of swapping hands. */
+    /** With either gun in the main hand, F opens its menu and Shift+F copies a price, instead of swapping hands. */
     @EventHandler(ignoreCancelled = true)
     fun onSwapHands(event: PlayerSwapHandItemsEvent) {
-        if (!SneakyItemsAPI.isItem(event.player.inventory.itemInMainHand, PriceGunService.ITEM_ID)) return
-        event.isCancelled = true
-        if (event.player.isSneaking) service.copyPrice(event.player) else service.openMenu(event.player)
+        val player = event.player
+        val held = player.inventory.itemInMainHand
+        when {
+            SneakyItemsAPI.isItem(held, PriceGunService.ITEM_ID) -> {
+                event.isCancelled = true
+                if (player.isSneaking) service.copyPrice(player) else service.openMenu(player)
+            }
+            SneakyItemsAPI.isItem(held, BankerGunService.ITEM_ID) -> {
+                event.isCancelled = true
+                if (player.isSneaking) banker.copyPrice(player) else banker.openMenu(player)
+            }
+        }
     }
 
     @EventHandler

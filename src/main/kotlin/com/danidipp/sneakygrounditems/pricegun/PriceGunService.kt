@@ -16,8 +16,6 @@ import com.sneakyitems.api.WatchMembership
 import com.sneakyutils.triggers.PlayerTimerOptions
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
-import org.bukkit.FluidCollisionMode
-import org.bukkit.Location
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
@@ -74,7 +72,7 @@ internal class PriceGunService(
         val mode = settings.mode
         val display = lookupService.findLookedAtGroundItem(player, Constants.PRICE_GUN_RANGE)
         if (display == null) {
-            PriceGunEffects.shot(plugin, player, mode, missPoint(player), PriceGunEffects.Impact.FIZZLE)
+            PriceGunEffects.shot(plugin, player, mode, PriceGunEffects.missPoint(player), PriceGunEffects.Impact.FIZZLE)
             return
         }
 
@@ -84,8 +82,11 @@ internal class PriceGunService(
                 PriceGunEffects.Impact.FIZZLE to Component.text("The economy has no ${mode.label} coin", NamedTextColor.RED)
 
             unit == null -> {
-                val result = when (mode) {
-                    PriceGunMode.UNLOCK -> lockService.unlock(player, display)
+                val forSale = persistence.getGroundItemState(display) == GroundItemState.SALE
+                val result = when {
+                    forSale && mode != PriceGunMode.LOCK ->
+                        commerceService.takeOffSale(player, display, showoff = mode == PriceGunMode.SHOWOFF)
+                    mode == PriceGunMode.UNLOCK -> lockService.unlock(player, display)
                     else -> lockService.lock(player, display, showoff = mode == PriceGunMode.SHOWOFF)
                 }
                 val impact = when (result.outcome) {
@@ -130,8 +131,13 @@ internal class PriceGunService(
             ?.takeIf { persistence.getGroundItemState(it) == GroundItemState.SALE }
         if (display == null || !sample(player, gunSlot, display)) {
             val mode = PriceGunSettings.of(gun).mode
-            PriceGunEffects.shot(plugin, player, mode, display?.location ?: missPoint(player), PriceGunEffects.Impact.FIZZLE)
-            feedback(player, Component.text("Aim at an item for sale to copy its price", NamedTextColor.GRAY))
+            PriceGunEffects.shot(plugin, player, mode, display?.location ?: PriceGunEffects.missPoint(player), PriceGunEffects.Impact.FIZZLE)
+            val winnings = display?.let(persistence::getStoredPrice) as? StoredPrice.Winnings
+            feedback(
+                player,
+                if (winnings == null) Component.text("Aim at an item for sale to copy its price", NamedTextColor.GRAY)
+                else Component.text("That item is priced in ${PriceFormat.name(winnings)}; only a Banker Price Gun copies it", NamedTextColor.GRAY),
+            )
         }
     }
 
@@ -183,13 +189,6 @@ internal class PriceGunService(
         return label
             .append(Component.text(" · ", NamedTextColor.DARK_GRAY))
             .append(Component.text(settings.priceText(mode), NamedTextColor.YELLOW))
-    }
-
-    private fun missPoint(player: Player): Location {
-        val eye = player.eyeLocation
-        val hit = player.world.rayTraceBlocks(eye, eye.direction, Constants.PRICE_GUN_RANGE, FluidCollisionMode.NEVER, true)
-        return hit?.hitPosition?.toLocation(player.world)
-            ?: eye.clone().add(eye.direction.multiply(Constants.PRICE_GUN_RANGE))
     }
 
     companion object {

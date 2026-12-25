@@ -1,6 +1,7 @@
 package com.danidipp.sneakygrounditems.commerce
 
 import com.danidipp.sneakygrounditems.model.StoredPrice
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import com.sneakyeconomy.api.Account
 import com.sneakyeconomy.api.Books
 import com.sneakyeconomy.api.Charge
@@ -33,24 +34,39 @@ internal class GroundItemMoney(
     }
 
     /**
-     * A stored price as money, by the economy's unit values now: the count times its unit's value. Null when there is
-     * none, or when it is in a unit the economy does not know.
+     * A stored price as money, by the economy's unit values now: the count times its unit's value, gold for a winnings
+     * price. Null when there is none, or when it is in a unit the economy does not know.
      */
     fun price(stored: StoredPrice?): Money? = when (stored) {
         null -> null
-        is StoredPrice.Coins -> coin.unit(stored.unit).map { coin.amount(Math.multiplyExact(stored.count, it.value())) }.orElse(null)
+        is StoredPrice.Coins -> units(stored.unit, stored.count)
+        is StoredPrice.Winnings -> units(GOLD, stored.count)
     }
+
+    private fun units(unit: String, count: Long): Money? =
+        coin.unit(unit).map { coin.amount(Math.multiplyExact(count, it.value())) }.orElse(null)
 
     /** Whether [stored] was written in a unit the economy does not know (diamond, mythril). */
     fun isRetired(stored: StoredPrice?): Boolean = stored is StoredPrice.Coins && coin.unit(stored.unit).isEmpty
 
-    /** The buyer pays [price] into the world account [BUY]: carried cash first, then the worn character's wallet, never the bank. */
-    fun buy(buyer: UUID, price: Money): Counter.Paid = counter.charge(buyCharge(buyer, price))
+    /**
+     * The buyer pays [price] into the world account [BUY]: carried cash first, then the worn character's wallet, never
+     * the bank. A price in [winnings] takes the worn character's account of that type only (the economy has the notes
+     * of it they carry pay first), never cash, wallet or bank. Throws [IllegalArgumentException] when no plugin here
+     * registered that account type. [item] is what is bought, in words, for a payer of the economy that pays in the
+     * buyer's place and lists it (statement 102).
+     */
+    fun buy(buyer: UUID, price: Money, winnings: WinningsAccount?, item: String): Counter.Paid =
+        counter.charge(buyCharge(buyer, price, winnings).purchase(MERCHANT, item))
 
-    /** What the buyer lacks for [price], asked with the charge [buy] makes. */
-    fun shortfall(buyer: UUID, price: Money): Optional<Counter.Shortfall> = counter.shortfall(buyCharge(buyer, price))
+    /** What the buyer lacks for [price], asked with the charge [buy] makes, without its words. */
+    fun shortfall(buyer: UUID, price: Money, winnings: WinningsAccount? = null): Optional<Counter.Shortfall> =
+        counter.shortfall(buyCharge(buyer, price, winnings))
 
-    private fun buyCharge(buyer: UUID, price: Money): Charge = Charge.of(buyer, price, Account.world(BUY), BUY)
+    private fun buyCharge(buyer: UUID, price: Money, winnings: WinningsAccount?): Charge {
+        val charge = Charge.of(buyer, price, Account.world(BUY), BUY)
+        return if (winnings == null) charge else charge.first(winnings.typeId).withoutCoins().withoutWallet()
+    }
 
     /** Pays [amount] from the world account [COLLECT] into the wallet of the character the collector wears. */
     fun collect(collector: UUID, amount: Money): Posted = counter.pay(collector, amount, Account.world(COLLECT), COLLECT)
@@ -58,6 +74,10 @@ internal class GroundItemMoney(
     companion object {
         const val BUY = "sneakygrounditems:buy"
         const val COLLECT = "sneakygrounditems:collect"
+        private const val GOLD = "gold"
+
+        /** Who sells, as a payer's list names every sale on the ground. */
+        private const val MERCHANT = "Player shop"
 
         /** What a player is told when the economy refused something. */
         fun refusal(posted: Posted): String = when (posted) {

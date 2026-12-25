@@ -4,6 +4,7 @@ import com.danidipp.sneakygrounditems.commerce.GroundItemMoney
 import com.danidipp.sneakygrounditems.model.StoredPrice
 import com.danidipp.sneakygrounditems.display.ModelHeights
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.standingTop
 import io.papermc.paper.datacomponent.DataComponentTypes
 import com.danidipp.sneakygrounditems.integration.Probe
 import com.danidipp.sneakygrounditems.display.labels.packet.PaperLabelPackets
@@ -187,6 +188,7 @@ private class BukkitLabelEnvironment(
         val price: StoredPrice?,
         val face: BlockFace?,
         val scale: Float,
+        val standingTop: Float?,
         val heightsVersion: Long,
     )
 
@@ -288,14 +290,14 @@ private class BukkitLabelEnvironment(
         val face = persistence.getFace(item)
         val inputs = LabelInputs(
             SameInstance((item as CraftItemDisplay).handle.itemStack), state, showoff, price, face,
-            placement.displayScale(item), heights.version,
+            placement.displayScale(item), item.transformation.standingTop, heights.version,
         )
         var built = false
         val label = labels.get(item.uniqueId, inputs, tick) {
             built = true
             // Priced in diamond or mythril: no label, and RetiredPriceLog has logged it.
             if (state != GroundItemState.STOLEN && money.isRetired(price)) null
-            else derive(item, state, showoff, price as? StoredPrice.Coins, face)
+            else derive(item, state, showoff, price, face)
         }
         if (!built) probe?.count("labels.reused")
         return label
@@ -306,7 +308,7 @@ private class BukkitLabelEnvironment(
         item: ItemDisplay,
         state: GroundItemState,
         showoff: Boolean,
-        price: StoredPrice.Coins?,
+        price: StoredPrice?,
         face: BlockFace?,
     ): GroundItemLabel? {
         val deriveStarted = probe?.start() ?: 0L
@@ -316,7 +318,12 @@ private class BukkitLabelEnvironment(
             GroundItemLabel.derive(state, stack.displayName(), stack.amount, price, side, showoff)?.let { derived ->
                 val reach = stack.getData(DataComponentTypes.ITEM_MODEL)?.asString()?.let(heights::reach)
                 val along = if (side == BlockFace.UP || side == BlockFace.DOWN) reach?.out else reach?.up
-                derived.copy(lift = GroundItemLabel.liftFor(along, placement.displayScale(item)))
+                // a standing item says itself how high it is; its scale is already in that
+                val top = item.transformation.standingTop
+                derived.copy(
+                    lift = if (top != null) GroundItemLabel.liftFor(top, 1f)
+                        else GroundItemLabel.liftFor(along, placement.displayScale(item)),
+                )
             }
         } finally {
             if (deriveStarted != 0L) probe?.end("labels.derive", deriveStarted)
