@@ -62,18 +62,21 @@ internal class GroundItemDisplayService(
 
     fun normalizeDisplay(display: ItemDisplay) {
         persistence.clearCommerceData(display)
-        val scale = placementService.scaleForStack(display.itemStack)
-        if (placementService.displayScale(display) != scale) {
-            display.transformation = placementService.rescaleTransformation(display.transformation, scale)
-        }
+        fit(display, placementService.scaleForStack(display.itemStack))
     }
 
     fun prepareSaleDisplay(display: ItemDisplay) {
         ensureDisplayFace(display)
-        val scale = placementService.minimumScaleForStack(display.itemStack)
-        if (placementService.displayScale(display) != scale) {
-            display.transformation = placementService.rescaleTransformation(display.transformation, scale)
-        }
+        fit(display, placementService.minimumScaleForStack(display.itemStack))
+    }
+
+    /** The size, and standing or lying as the item does now (it may have been put down before it could stand). */
+    private fun fit(display: ItemDisplay, scale: Float) {
+        val before = display.transformation
+        val sized = if (placementService.displayScale(display) == scale) before
+            else placementService.rescaleTransformation(before, scale)
+        val posed = sized.posedFor(display.itemStack)
+        if (posed !== before) display.transformation = posed
     }
 
     /**

@@ -6,11 +6,14 @@ import io.papermc.paper.datacomponent.item.TooltipDisplay
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import com.danidipp.sneakygrounditems.command.Command
 import com.danidipp.sneakygrounditems.config.Constants
 import com.danidipp.sneakygrounditems.display.GroundItemDisplayService
 import com.danidipp.sneakygrounditems.display.PaperDisplayLook
 import com.danidipp.sneakygrounditems.display.PlacementService
+import com.danidipp.sneakygrounditems.display.lyingDown
+import com.danidipp.sneakygrounditems.display.posedFor
 import com.danidipp.sneakygrounditems.integration.coreprotect.GroundItemAuditService
 import com.danidipp.sneakygrounditems.integration.magicspells.GroundItemMetadataService
 import com.danidipp.sneakygrounditems.interaction.GroundItemEffectsService
@@ -66,6 +69,10 @@ internal class GroundItemCommerceService(
         val state = persistence.getGroundItemState(display)
         if (!GroundItemPolicy.canSell(state)) {
             return GroundItemCommandResult(false, Component.text("Only normal and sale ground items can be sold"))
+        }
+        // for admins too: the buyer would lose it as soon as its owner calls it back
+        if (metadataService.isDragonCoinItem(display.itemStack)) {
+            return GroundItemCommandResult(false, Component.text("Dragon Coin items cannot be sold"))
         }
         if (state == GroundItemState.NORMAL && metadataService.hasExpiry(display.itemStack)) {
             return GroundItemCommandResult(false, Component.text("Ground items with an expiry cannot be sold"))
@@ -207,7 +214,7 @@ internal class GroundItemCommerceService(
 
             val winnings = (price.stored as? StoredPrice.Winnings)?.account
             val paid = try {
-                money.buy(player.uniqueId, price.money, winnings)
+                money.buy(player.uniqueId, price.money, winnings, itemName(display))
             } catch (unregistered: IllegalArgumentException) {
                 // No plugin here registered the winnings account type (SneakyCasino does not run on every server).
                 if (winnings == null) throw unregistered
@@ -234,6 +241,13 @@ internal class GroundItemCommerceService(
         } finally {
             runtimeState.finishDisplayResolution(displayUuid)
         }
+    }
+
+    /** What is for sale in words, for whoever pays: "Top Hat", or "Top Hat x2" for a stack. */
+    private fun itemName(display: ItemDisplay): String {
+        val stack = display.itemStack
+        val name = PlainTextComponentSerializer.plainText().serialize(stack.effectiveName())
+        return if (stack.amount > 1) "$name x${stack.amount}" else name
     }
 
     /**
@@ -329,7 +343,7 @@ internal class GroundItemCommerceService(
         return try {
             persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
             display.setItemStack(paymentItem(SOLD_OUT_SIGN_MODEL))
-            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE)
+            display.transformation = placementService.rescaleTransformation(display.transformation, SOLD_OUT_SIGN_SCALE).lyingDown()
             displayService.ensureDisplayFace(display)
             true
         } catch (failed: RuntimeException) {
@@ -456,7 +470,7 @@ internal class GroundItemCommerceService(
             transformation = placementService.rescaleTransformation(
                 paymentDisplay.transformation,
                 placementService.scaleForStack(replacementStack),
-            ),
+            ).posedFor(replacementStack),
             face = face,
         )
 
@@ -644,7 +658,7 @@ internal class GroundItemCommerceService(
         val originalStack = display.itemStack.clone()
 
         display.setItemStack(paymentItem(CoinModels.forPrice(price)))
-        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE)
+        display.transformation = placementService.rescaleTransformation(display.transformation, PAYMENT_ITEM_SCALE).lyingDown()
         persistence.setGroundItemState(display, GroundItemState.PAYMENT)
         persistence.setStoredPrice(display, price)
         persistence.setSaleMagicItemId(display, metadataService.getMagicItemId(originalStack))

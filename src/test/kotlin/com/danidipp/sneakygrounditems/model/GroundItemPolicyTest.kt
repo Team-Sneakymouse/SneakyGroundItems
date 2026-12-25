@@ -39,6 +39,7 @@ class GroundItemPolicyTest {
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasMagicItemId = false)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(magicItemResolves = false)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasExpiry = true)))
+        assertFalse(GroundItemPolicy.canSteal(eligible.copy(isDragonCoinItem = true)))
         assertFalse(GroundItemPolicy.canSteal(eligible.copy(hasFullDurability = false)))
     }
 
