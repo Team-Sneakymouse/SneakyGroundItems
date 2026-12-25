@@ -218,6 +218,7 @@ internal class GroundItemInteractionService(
 
                 val stack = resolvedDisplay.itemStack.clone()
                 val pickupLocation = resolvedDisplay.location.clone()
+                val creator = persistence.getCreatorName(resolvedDisplay)
                 displayService.removeDisplay(resolvedDisplay)
 
                 val onlinePlayer = Bukkit.getPlayer(playerUuid)
@@ -226,6 +227,7 @@ internal class GroundItemInteractionService(
                     return@Runnable
                 }
 
+                com.danidipp.sneakygrounditems.integration.CardMoves.stolen(onlinePlayer, creator)
                 val overflow = inventoryService.giveCollectedItem(onlinePlayer, stack)
                 for (item in overflow) {
                     onlinePlayer.world.dropItemNaturally(onlinePlayer.location, item)

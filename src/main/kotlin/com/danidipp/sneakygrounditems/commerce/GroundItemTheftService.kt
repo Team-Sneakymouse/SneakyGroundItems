@@ -72,6 +72,7 @@ internal class GroundItemTheftService(
                 originalScale = Vector3f(display.transformation.scale),
             )
             convertToStolen(display, snapshot)
+            com.danidipp.sneakygrounditems.integration.CardMoves.stolen(player, persistence.getCreatorName(display))
 
             for (overflow in player.inventory.addItem(stolenGoods).values) {
                 player.world.dropItemNaturally(player.location, overflow)
