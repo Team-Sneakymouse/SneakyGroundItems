@@ -208,6 +208,7 @@ class TakeOffSaleTest {
             doReturn(stack).`when`(stack).clone()
             doReturn(3).`when`(stack).amount
             doReturn(Component.text("Bread")).`when`(stack).displayName()
+            doReturn(Component.text("Bread")).`when`(stack).effectiveName()
             doReturn("bread").`when`(metadata).getMagicItemId(stack)
             doReturn(0.5f).`when`(placement).displayScale(display)
             doReturn(2f).`when`(placement).scaleForStack(stack)

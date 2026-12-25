@@ -63,6 +63,7 @@ class GroundItemCommercePresentationTest {
         assertTrue(charge.first().isEmpty() && charge.coins() && charge.wallet(), "cash and the wallet pay, nothing named first")
         assertEquals(buyAccount, charge.to())
         assertEquals(GroundItemMoney.BUY, charge.reason())
+        assertEquals(Charge.Purchase("Player shop", "Bread x3"), charge.purchase().orElseThrow())
         assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
         assertEquals(StoredPrice.Coins("gold", 10), f.persistence.getStoredPrice(f.display))
         assertEquals("bread", f.persistence.getSaleMagicItemId(f.display))
@@ -752,6 +753,7 @@ class GroundItemCommercePresentationTest {
             doReturn(original).`when`(original).clone()
             doReturn(3).`when`(original).amount
             doReturn(Component.text("Bread")).`when`(original).displayName()
+            doReturn(Component.text("Bread")).`when`(original).effectiveName()
             doReturn("bread").`when`(metadata).getMagicItemId(original)
             doReturn(0.5f).`when`(placement).displayScale(display)
             doReturn(0.5f).`when`(placement).scaleForStack(original)
