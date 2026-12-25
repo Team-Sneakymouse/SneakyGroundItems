@@ -159,7 +159,7 @@ internal class GroundItemCommerceService(
     fun openPurchaseMenu(player: Player, display: ItemDisplay) {
         val price = salePrice(player, display) ?: return
 
-        val holder = PurchaseMenuHolder(display.uniqueId)
+        val holder = PurchaseMenuHolder(display.uniqueId, price.stored, display.itemStack.clone())
         val inventory = Bukkit.createInventory(holder, PurchaseMenuSpec.size, PurchaseMenuSpec.title)
         holder.bind(inventory)
 
@@ -174,9 +174,11 @@ internal class GroundItemCommerceService(
      * A purchase. The buyer pays the price into the world account [GroundItemMoney.BUY]; only then does the display
      * become a payment display holding the price, and the item goes to the buyer (what does not fit drops at their
      * feet). Everything happens on the server thread in this one call, so a second click on the same item, in the same
-     * tick or later, finds it sold.
+     * tick or later, finds it sold. When the price or the item is no longer what the [menu] shows, nothing is charged
+     * and the menu opens again as the sale is now.
      */
-    fun handlePurchaseConfirmation(player: Player, displayUuid: UUID) {
+    fun handlePurchaseConfirmation(player: Player, menu: PurchaseMenuHolder) {
+        val displayUuid = menu.displayUuid
         val display = persistence.resolveDisplay(displayUuid)
         if (display == null || !display.isValid || !persistence.isGroundItemDisplay(display) || persistence.getGroundItemState(display) != GroundItemState.SALE) {
             player.closeInventory()
@@ -200,6 +202,11 @@ internal class GroundItemCommerceService(
                 player.closeInventory()
                 effectsService.playUiSound(player, "lom:buy")
                 completeSalePickup(player, display, price, payment = false)
+                return
+            }
+
+            if (price.stored != menu.shownPrice || display.itemStack != menu.shownStack) {
+                openPurchaseMenu(player, display)
                 return
             }
 
@@ -495,9 +502,8 @@ internal class GroundItemCommerceService(
         var inventoryAmount = 0
         var template: ItemStack? = null
 
-        for (stack in player.inventory.contents.filterNotNull()) {
-            if (metadataService.getMagicItemId(stack) != magicItemId) continue
-            if (!hasFullDurability(stack)) continue
+        for (stack in STOCK_SLOTS.mapNotNull(player.inventory::getItem)) {
+            if (!isStock(stack, magicItemId)) continue
 
             if (template == null) {
                 template = stack.clone()
@@ -557,11 +563,9 @@ internal class GroundItemCommerceService(
     private fun plotSaleItemLimitFailure(display: ItemDisplay): Component? {
         val plotId = lockService.plotIdAt(display.location) ?: return null
         val world = display.world
-        val saleItemCount = world.loadedChunks.asSequence()
-            .flatMap { chunk -> chunk.entities.asSequence() }
-            .filterIsInstance<ItemDisplay>()
+        // The world's own entity list, one pass, instead of asking every loaded chunk for its entities.
+        val saleItemCount = world.getEntitiesByClass(ItemDisplay::class.java).asSequence()
             .filter(persistence::isGroundItemDisplay)
-            .filter { it.world == world }
             .filter { GroundItemPolicy.occupiesSaleSlot(persistence.getGroundItemState(it)) }
             .filter { lockService.plotIdAt(it.location) == plotId }
             .count()
@@ -584,12 +588,15 @@ internal class GroundItemCommerceService(
     }
 
     private fun countInventoryMagicItems(player: Player, magicItemId: String): Int {
-        return player.inventory.contents
-            .filterNotNull()
-            .filter { metadataService.getMagicItemId(it) == magicItemId }
-            .filter(::hasFullDurability)
+        return STOCK_SLOTS
+            .mapNotNull(player.inventory::getItem)
+            .filter { isStock(it, magicItemId) }
             .sumOf { it.amount }
     }
+
+    /** Whether [stack] can go up for sale as [magicItemId]: undamaged, and not a menu button of SneakyInventoryUtils. */
+    private fun isStock(stack: ItemStack, magicItemId: String): Boolean =
+        metadataService.getMagicItemId(stack) == magicItemId && hasFullDurability(stack) && !metadataService.isMenuItem(stack)
 
     private fun hasFullDurability(stack: ItemStack): Boolean {
         val damageable = stack.itemMeta as? Damageable ?: return true
@@ -600,12 +607,11 @@ internal class GroundItemCommerceService(
         var remaining = amount
         val inventory = player.inventory
 
-        for (slot in inventory.contents.indices) {
+        for (slot in STOCK_SLOTS) {
             if (remaining <= 0) return
 
             val stack = inventory.getItem(slot) ?: continue
-            if (metadataService.getMagicItemId(stack) != magicItemId) continue
-            if (!hasFullDurability(stack)) continue
+            if (!isStock(stack, magicItemId)) continue
 
             val consumed = minOf(stack.amount, remaining)
             remaining -= consumed
@@ -758,6 +764,8 @@ internal class GroundItemCommerceService(
     )
 
     companion object {
+        /** Where a restock takes its stock from: the hotbar and storage, then the off hand. Never what the player wears. */
+        private val STOCK_SLOTS = (0..35) + 40
         private const val PAYMENT_ITEM_SCALE = 0.5f
         private const val SOLD_OUT_SIGN_SCALE = 0.5f
         val SOLD_OUT_SIGN_MODEL = NamespacedKey("lom", "sold_out_sign")

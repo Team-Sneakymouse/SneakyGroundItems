@@ -52,7 +52,7 @@ internal data class GroundItemLabel(val text: Component, val face: BlockFace, va
                     .append(Component.text(each, NamedTextColor.GOLD))
                     .append(Component.text(" each)", NamedTextColor.YELLOW))
             }
-            return GroundItemLabel(Component.text("${amount}x ").append(name).append(Component.newline()).append(cost), face)
+            return GroundItemLabel(Component.text("${amount}x ").append(name).append(Component.text(" - ", NamedTextColor.GRAY)).append(cost), face)
         }
     }
 }
