@@ -1,8 +1,13 @@
 package com.danidipp.sneakygrounditems.integration.magicspells
 
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataHolder
+import com.danidipp.sneakygrounditems.testutil.testPlugin
 import org.bukkit.NamespacedKey
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.ItemMeta
 import org.bukkit.persistence.PersistentDataType
+import org.mockito.Mockito.doReturn
+import org.mockito.Mockito.mock
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -27,6 +32,20 @@ class GroundItemMetadataServiceTest {
     fun nonFalsePlaceableTagAllowsPlacement() {
         assertFalse(service.isExplicitlyUnplaceable(holderWithPlaceableValue("true")))
         assertFalse(service.isExplicitlyUnplaceable(holderWithPlaceableValue("anything-else")))
+    }
+
+    @Test
+    fun aStackMarkedBySneakyInventoryUtilsIsAMenuItem() {
+        val holder = FakePersistentDataHolder()
+        val meta = mock(ItemMeta::class.java)
+        doReturn(holder.persistentDataContainer).`when`(meta).persistentDataContainer
+        val stack = mock(ItemStack::class.java)
+        doReturn(meta).`when`(stack).itemMeta
+        assertFalse(service.isMenuItem(stack))
+
+        // as SneakyInventoryUtils builds it: NamespacedKey(plugin, "guiItem")
+        holder.persistentDataContainer.set(NamespacedKey(testPlugin("SneakyInventoryUtils"), "guiItem"), PersistentDataType.BOOLEAN, true)
+        assertTrue(service.isMenuItem(stack))
     }
 
     @Test

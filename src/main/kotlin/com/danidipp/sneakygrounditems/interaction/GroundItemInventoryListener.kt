@@ -21,7 +21,7 @@ internal class GroundItemInventoryListener(
         when (event.rawSlot) {
             PurchaseMenuSpec.purchaseSlot -> {
                 val player = event.whoClicked as? Player ?: return
-                commerceService.handlePurchaseConfirmation(player, holder.displayUuid)
+                commerceService.handlePurchaseConfirmation(player, holder)
             }
 
             PurchaseMenuSpec.noSlot -> event.whoClicked.closeInventory()

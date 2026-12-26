@@ -82,8 +82,9 @@ internal class PaperLabelPackets(private val plugin: Plugin) : LabelPackets {
             text.setNoGravity(true)
             val face = source.label.face
             val wall = face != BlockFace.UP && face != BlockFace.DOWN
-            val offset = if (wall) Vector3f(0f, TEXT_OFFSET, 0f)
-                else Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat()).mul(TEXT_OFFSET)
+            val lift = source.label.lift
+            val offset = if (wall) Vector3f(0f, lift, 0f)
+                else Vector3f(face.modX.toFloat(), face.modY.toFloat(), face.modZ.toFloat()).mul(lift)
             text.setTransformation(Transformation(offset, Quaternionf(), Vector3f(TEXT_SCALE), Quaternionf()))
             text.setBillboardConstraints(when (face) {
                 BlockFace.UP -> Display.BillboardConstraints.VERTICAL
@@ -296,7 +297,6 @@ internal class PaperLabelPackets(private val plugin: Plugin) : LabelPackets {
 
     companion object {
         private const val HANDLER_NAME = "sneakygrounditems_labels"
-        private const val TEXT_OFFSET = 0.25f
         private const val TEXT_SCALE = 0.15f
 
         private fun passengerPacket(parent: Int, passengers: IntArray): ClientboundSetPassengersPacket {

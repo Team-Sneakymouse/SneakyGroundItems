@@ -17,6 +17,7 @@ import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.mock
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -68,6 +69,15 @@ class StandingPoseTest {
             val look = Location(null, 0.0, 0.0, 0.0, yaw, 0f).direction
             assertEquals(-1.0, front.x * look.x + front.z * look.z, 1e-5)
         }
+    }
+
+    @Test
+    fun aStandingItemSaysHowHighItsTopIs() {
+        val t = placed("1.12 0.4", BlockFace.UP)
+        assertEquals(1.12f * t.scale.y, assertNotNull(t.standingTop), 1e-5f)
+        assertNull(t.lyingDown().standingTop)
+        assertNull(placed(null, BlockFace.UP).standingTop)
+        assertNull(placed("1.12 0.4", BlockFace.NORTH).standingTop)
     }
 
     @Test

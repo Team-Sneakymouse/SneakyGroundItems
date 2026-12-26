@@ -188,7 +188,7 @@ class TakeOffSaleTest {
         fun buy() {
             mockStatic(Bukkit::class.java).use { bukkit ->
                 bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(id) }.thenReturn(display)
-                commerce.handlePurchaseConfirmation(stranger, id)
+                commerce.handlePurchaseConfirmation(stranger, PurchaseMenuHolder(id, StoredPrice.Coins("gold", 10), stack))
             }
         }
 

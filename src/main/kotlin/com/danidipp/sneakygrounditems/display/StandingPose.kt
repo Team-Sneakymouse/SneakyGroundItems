@@ -36,6 +36,9 @@ internal data class StandingPose(val height: Float, val depth: Float) {
 /** Ground items only have a translation while they stand. */
 private val Transformation.stands: Boolean get() = translation.y > 0f
 
+/** How high above its spot a standing item's top is; null for one that lies, hangs or sits on a wall. */
+internal val Transformation.standingTop: Float? get() = if (stands) translation.y * 2f else null
+
 /** Standing items laid on their back again, on the same spot; anything else as it is. */
 internal fun Transformation.lyingDown(): Transformation {
     if (!stands) return this

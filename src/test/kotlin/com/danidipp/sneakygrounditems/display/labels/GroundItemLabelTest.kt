@@ -34,7 +34,7 @@ class GroundItemLabelTest {
             .append(Component.text(" (", NamedTextColor.YELLOW))
             .append(Component.text("33.3", NamedTextColor.GOLD))
             .append(Component.text(" each)", NamedTextColor.YELLOW))
-        assertEquals(Component.text("3x ").append(Component.text("Bread")).append(Component.newline()).append(cost), label.text)
+        assertEquals(Component.text("3x ").append(Component.text("Bread")).append(Component.text(" - ", NamedTextColor.GRAY)).append(cost), label.text)
         assertEquals(BlockFace.NORTH, label.face)
     }
 
@@ -42,7 +42,7 @@ class GroundItemLabelTest {
         val price = StoredPrice.Winnings(WinningsAccount.PONY, 10_000)
         val sale = GroundItemLabel.derive(GroundItemState.SALE, Component.text("Note"), 1, price, BlockFace.UP)!!
         val cost = Component.text("10k ", NamedTextColor.GOLD).append(Component.text("Princess Dollars", NamedTextColor.GOLD))
-        assertEquals(Component.text("1x ").append(Component.text("Note")).append(Component.newline()).append(cost), sale.text)
+        assertEquals(Component.text("1x ").append(Component.text("Note")).append(Component.text(" - ", NamedTextColor.GRAY)).append(cost), sale.text)
         val payment = GroundItemLabel.derive(GroundItemState.PAYMENT, Component.empty(), 1, price, BlockFace.UP)
         assertEquals(Component.text("10k Gold"), payment?.text)
     }

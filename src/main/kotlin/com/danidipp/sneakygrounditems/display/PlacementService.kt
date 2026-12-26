@@ -67,6 +67,8 @@ internal class PlacementService(
         }
     }
 
+    fun canMergeIntoNearbyDisplay(location: Location, stack: ItemStack): Boolean = findMergeTarget(location, stack) != null
+
     fun mergeIntoNearbyDisplay(location: Location, stack: ItemStack): MergeResult? {
         val mergeTarget = findMergeTarget(location, stack) ?: return null
         val currentStack = mergeTarget.itemStack.clone()

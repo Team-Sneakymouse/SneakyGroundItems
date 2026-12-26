@@ -192,6 +192,68 @@ class GroundItemCommercePresentationTest {
         assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
     }
 
+    @Test fun aPriceOrItemChangedWhileTheMenuIsOpenChargesNothingAndShowsTheSaleAsItIsNow() {
+        val changes = listOf<(Fixture) -> Unit>(
+            { it.persistence.setStoredPrice(it.display, StoredPrice.Coins("gold", 11)) },
+            { it.persistence.setStoredPrice(it.display, StoredPrice.Coins("silver", 10)) },
+            { it.stack = it.carried },
+        )
+        for (change in changes) {
+            val f = Fixture()
+            f.economy.set(f.buyerWallet, 1_000_000)
+            val menu = f.menu()
+            change(f)
+            val service = spy(f.commerce)
+            doNothing().`when`(service).openPurchaseMenu(f.player, f.display)
+
+            f.buy(menu, service)
+
+            assertTrue(f.economy.charges.isEmpty())
+            assertEquals(1_000_000, f.economy.get(f.buyerWallet))
+            assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
+            verify(service).openPurchaseMenu(f.player, f.display)
+            verifyNoInteractions(f.inventory)
+            assertFalse(f.runtime.isResolutionPending(f.id))
+        }
+    }
+
+    @Test fun aRestockNeverTakesTheHatTheCollectorWears() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(null).`when`(f.collectorInventory).getItem(0)
+        doReturn(f.carried).`when`(f.collectorInventory).getItem(39)
+        doReturn(arrayOfNulls<ItemStack>(41).also { it[39] = f.carried }).`when`(f.collectorInventory).contents
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        f.assertNotRestocked()
+    }
+
+    @Test fun aRestockNeverTakesAMenuButton() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(true).`when`(f.metadata).isMenuItem(f.carried)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        f.assertNotRestocked()
+    }
+
+    @Test fun aRestockTakesTheItemFromTheOffHand() {
+        val f = Fixture()
+        f.soldOutSign()
+        f.collectorCarriesTheItem()
+        doReturn(null).`when`(f.collectorInventory).getItem(0)
+        doReturn(f.carried).`when`(f.collectorInventory).getItem(40)
+
+        f.commerce.handleSoldOutSign(f.collector, f.display)
+
+        assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.listing))
+        verify(f.collectorInventory).setItem(40, null)
+    }
+
     @Test fun aPlotMemberPicksUpForFree() {
         val f = Fixture()
         doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
@@ -587,7 +649,6 @@ class GroundItemCommercePresentationTest {
          * main hand; a listing put back up spawns as [listing], tagged as the real spawn tags it.
          */
         fun collectorCarriesTheItem() {
-            doReturn(arrayOf<ItemStack?>(carried)).`when`(collectorInventory).contents
             doReturn(carried).`when`(collectorInventory).getItem(0)
             val hand = mock(ItemStack::class.java)
             doReturn(true).`when`(hand).isEmpty
@@ -619,16 +680,14 @@ class GroundItemCommercePresentationTest {
 
         /** The plot the display stands on already has as many sale items as it may. */
         fun plotIsFull() {
-            val chunk = mock(org.bukkit.Chunk::class.java)
             val sale = mock(ItemDisplay::class.java)
             doReturn(FakePersistentDataContainer()).`when`(sale).persistentDataContainer
             doReturn(Location(world, 0.0, 0.0, 0.0)).`when`(sale).location
             doReturn(world).`when`(sale).world
             persistence.tagDisplay(sale)
             persistence.setGroundItemState(sale, GroundItemState.SALE)
-            val entities: Array<org.bukkit.entity.Entity> = Array(com.danidipp.sneakygrounditems.config.Constants.PLOT_SALE_ITEM_LIMIT) { sale }
-            doReturn(entities).`when`(chunk).entities
-            doReturn(arrayOf(chunk)).`when`(world).loadedChunks
+            val sales = List(com.danidipp.sneakygrounditems.config.Constants.PLOT_SALE_ITEM_LIMIT) { sale }
+            doReturn(sales).`when`(world).getEntitiesByClass(ItemDisplay::class.java)
             doReturn(world).`when`(display).world
             doReturn("plot").`when`(locks).plotIdAt(Location(world, 0.0, 0.0, 0.0))
         }
@@ -636,7 +695,6 @@ class GroundItemCommercePresentationTest {
         /** The collector carries nothing of the sold item; [emptyHand] says whether their main hand is empty. */
         fun collectorCarries(sneaking: Boolean = false, emptyHand: Boolean = true) {
             val playerInventory = mock(org.bukkit.inventory.PlayerInventory::class.java)
-            doReturn(arrayOfNulls<ItemStack>(0)).`when`(playerInventory).contents
             val hand = mock(ItemStack::class.java)
             doReturn(emptyHand).`when`(hand).isEmpty
             doReturn(hand).`when`(playerInventory).itemInMainHand
@@ -655,16 +713,25 @@ class GroundItemCommercePresentationTest {
             return Account.of(account.typeId, UUID.fromString(buyerWallet.key()))
         }
 
+        fun assertNotRestocked() {
+            assertFalse(removed, "the sign stays")
+            assertFalse(persistence.isGroundItemDisplay(listing), "nothing was put up")
+            verify(collectorInventory, never()).setItem(anyInt(), any())
+        }
+
         fun soldOutSign() {
             persistence.setGroundItemState(display, GroundItemState.SOLD_OUT)
             persistence.setSaleMagicItemId(display, "bread")
             persistence.setSaleItemAmount(display, 3)
         }
 
-        fun buy() {
+        /** The purchase menu as it opens now. */
+        fun menu() = PurchaseMenuHolder(id, persistence.getStoredPrice(display) ?: StoredPrice.Coins("gold", 10), stack)
+
+        fun buy(menu: PurchaseMenuHolder = menu(), service: GroundItemCommerceService = commerce) {
             mockStatic(Bukkit::class.java).use { bukkit ->
                 bukkit.`when`<org.bukkit.entity.Entity> { Bukkit.getEntity(id) }.thenReturn(display)
-                commerce.handlePurchaseConfirmation(player, id)
+                service.handlePurchaseConfirmation(player, menu)
             }
         }
 

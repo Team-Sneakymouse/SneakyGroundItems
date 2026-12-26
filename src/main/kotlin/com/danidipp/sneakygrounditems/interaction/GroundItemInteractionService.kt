@@ -45,37 +45,38 @@ internal class GroundItemInteractionService(
     private val inventoryService: GroundItemInventoryService,
     private val auditService: GroundItemAuditService,
 ) {
-    fun handlePlayerDropItem(event: PlayerDropItemEvent) {
+    /** The drop that [checkPlayerDropItem] let through, until [handlePlayerDropItem] settles it. */
+    private var placeableDrop: PlayerDropItemEvent? = null
+
+    /**
+     * NORMAL: may this drop become a ground item? Places nothing yet. The permission has to be read here, because
+     * SneakyWishes takes it away only until HIGH; the cooldown cancels here, so later listeners see the cancel.
+     */
+    fun checkPlayerDropItem(event: PlayerDropItemEvent) {
+        placeableDrop = null
         if (event.isCancelled) return
         if (!event.player.hasPermission(USE_PERMISSION)) return
         if (isMagicSpellsDropEvent()) return
 
+        if (!runtimeState.canCreateGroundItem(event.player.uniqueId)) {
+            val droppedStack = event.itemDrop.itemStack
+            val placement = findPlacement(event.player, droppedStack) ?: return
+            if (!placementService.canMergeIntoNearbyDisplay(placement.location, droppedStack)) {
+                event.isCancelled = true
+                return
+            }
+        }
+        placeableDrop = event
+    }
+
+    /** MONITOR: no plugin cancelled the drop or took the item, so it becomes a ground item. */
+    fun handlePlayerDropItem(event: PlayerDropItemEvent) {
+        val placeable = placeableDrop === event
+        placeableDrop = null
+        if (!placeable || event.isCancelled || event.itemDrop.isDead) return
+
         val droppedStack = event.itemDrop.itemStack.clone()
-        if (metadataService.isExplicitlyUnplaceable(droppedStack)) return
-
-        val world = event.player.world
-        val eyeLocation = event.player.eyeLocation
-        val reach = event.player.groundItemReach()
-        val forbiddenHit = world.rayTraceBlocks(
-            eyeLocation,
-            eyeLocation.direction,
-            reach,
-            FluidCollisionMode.ALWAYS,
-            false,
-        )
-        if (isVanillaThrowBlock(forbiddenHit?.hitBlock)) return
-
-        val result = world.rayTraceBlocks(
-            eyeLocation,
-            eyeLocation.direction,
-            reach,
-            FluidCollisionMode.NEVER,
-            true,
-        ) ?: return
-
-        val hitPosition = result.hitPosition ?: return
-        val hitFace = result.hitBlockFace ?: return
-        val placement = placementService.buildPlacement(event.player.location.yaw, hitPosition.toLocation(world), hitFace, droppedStack)
+        val placement = findPlacement(event.player, droppedStack) ?: return
 
         val mergeResult = placementService.mergeIntoNearbyDisplay(placement.location, droppedStack)
         if (mergeResult != null) {
@@ -83,17 +84,42 @@ internal class GroundItemInteractionService(
             return
         }
 
-        if (!runtimeState.canCreateGroundItem(event.player.uniqueId)) {
-            event.isCancelled = true
-            return
-        }
-
+        if (!runtimeState.canCreateGroundItem(event.player.uniqueId)) return
         if (!placementService.spawnDisplay(placement, droppedStack, event.player.name)) return
 
         runtimeState.markGroundItemCreated(event.player.uniqueId)
         effectsService.playFeedback(event.player.uniqueId, placement.location, "lom:sfx.clothingequip")
         auditService.logDrop(event.player, placement.location, droppedStack)
         event.itemDrop.remove()
+    }
+
+    /** Where [stack] goes when [player] drops it: the surface they look at. Null when it stays a normal drop. */
+    private fun findPlacement(player: Player, stack: ItemStack): PlacementService.Placement? {
+        if (metadataService.isExplicitlyUnplaceable(stack)) return null
+
+        val world = player.world
+        val eyeLocation = player.eyeLocation
+        val reach = player.groundItemReach()
+        val forbiddenHit = world.rayTraceBlocks(
+            eyeLocation,
+            eyeLocation.direction,
+            reach,
+            FluidCollisionMode.ALWAYS,
+            false,
+        )
+        if (isVanillaThrowBlock(forbiddenHit?.hitBlock)) return null
+
+        val result = world.rayTraceBlocks(
+            eyeLocation,
+            eyeLocation.direction,
+            reach,
+            FluidCollisionMode.NEVER,
+            true,
+        ) ?: return null
+
+        val hitPosition = result.hitPosition ?: return null
+        val hitFace = result.hitBlockFace ?: return null
+        return placementService.buildPlacement(player.location.yaw, hitPosition.toLocation(world), hitFace, stack)
     }
 
     fun handlePlayerInteract(event: PlayerInteractEvent) {
