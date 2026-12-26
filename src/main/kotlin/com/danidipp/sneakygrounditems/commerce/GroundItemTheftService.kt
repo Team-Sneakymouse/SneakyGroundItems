@@ -16,6 +16,7 @@ import com.danidipp.sneakygrounditems.model.SaleSnapshot
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.sneakyitems.api.SneakyItemsAPI
+import com.sneakyutils.signals.ChronicleEvent
 import net.kyori.adventure.text.Component
 import org.bukkit.Bukkit
 import org.bukkit.NamespacedKey
@@ -72,6 +73,8 @@ internal class GroundItemTheftService(
                 originalScale = Vector3f(display.transformation.scale),
             )
             convertToStolen(display, snapshot)
+            reportStolen(player, display, snapshot)
+            com.danidipp.sneakygrounditems.integration.CardMoves.stolen(player, persistence.getCreatorName(display))
 
             for (overflow in player.inventory.addItem(stolenGoods).values) {
                 player.world.dropItemNaturally(player.location, overflow)
@@ -139,6 +142,19 @@ internal class GroundItemTheftService(
         persistence.setStoredPrice(display, snapshot.price)
     }
 
+    /**
+     * The admins' record ([ITEM_STOLEN], README "The admins' record"). The display knows who put the item down only by
+     * their Minecraft name then, so the owner is left out when the server no longer knows that name.
+     */
+    internal fun reportStolen(thief: Player, display: ItemDisplay, snapshot: SaleSnapshot) {
+        if (!ChronicleEvent.hasListeners()) return
+        val owner = persistence.getCreatorName(display)?.let {
+            Bukkit.getPlayerExact(it)?.uniqueId ?: Bukkit.getOfflinePlayerIfCached(it)?.uniqueId
+        }
+        ChronicleEvent.of(ITEM_STOLEN).actor(thief).targetAccount(owner).thing("item", snapshot.magicItemId)
+            .detail("amount", snapshot.itemAmount).at(display.location).fire()
+    }
+
     private fun createMagicItemStack(magicItemId: String): ItemStack? {
         return SneakyItemsAPI.getItemStack(magicItemId)?.clone()
     }
@@ -158,6 +174,8 @@ internal class GroundItemTheftService(
     }
 
     internal companion object {
+        /** Chronicle type id: a contract for its readers, never rename it. */
+        const val ITEM_STOLEN = "sneakygrounditems.item_stolen"
         private const val STOLEN_GOODS_MAGIC_ITEM_ID = "item-stolengoods"
         private const val STOLEN_ITEM_SCALE = 0.5f
         val STOLEN_ITEM_NOTICE_MODEL = NamespacedKey("lom", "items/gponotice")

@@ -47,7 +47,7 @@ dependencies {
     compileOnly("net.coreprotect:coreprotect:23.2") {
         isTransitive = false
     }
-    compileOnly("io.github.team-sneakymouse:sneakyutils:2026.11.18-9392615fb7ee") {
+    compileOnly("io.github.team-sneakymouse:sneakyutils:2026.12.25-dc3b226c2894") {
         isTransitive = false
     }
     compileOnly("io.github.team-sneakymouse:sneakyitems:2026.11.18-8682c12c983d") {

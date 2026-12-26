@@ -14,11 +14,20 @@ import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.danidipp.sneakygrounditems.testutil.FakePersistentDataContainer
 import com.danidipp.sneakygrounditems.testutil.testPlugin
 import com.sneakyitems.api.SneakyItemsAPI
+import com.sneakyutils.signals.ChronicleEvent
 import org.bukkit.Bukkit
+import org.bukkit.Location
+import org.bukkit.OfflinePlayer
+import org.bukkit.World
 import org.bukkit.command.ConsoleCommandSender
 import org.bukkit.entity.ItemDisplay
 import org.bukkit.entity.Player
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
 import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
+import org.bukkit.plugin.PluginManager
+import org.bukkit.plugin.RegisteredListener
 import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
@@ -57,6 +66,46 @@ class GroundItemTheftPresentationTest {
         verify(f.display, never()).setItemStack(any(ItemStack::class.java))
         verify(f.player).sendMessage("This stolen item has incomplete data")
         assertFalse(f.runtime.isResolutionPending(f.id))
+    }
+
+    /** sneakygrounditems.item_stolen as the recorder receives it. */
+    @Test fun aTheftReportNamesItemAmountAndOwnerAndWhereItStood() {
+        val f = Fixture()
+        val shop = mock(World::class.java)
+        doReturn(UUID(0, 5)).`when`(shop).uid
+        doReturn(Location(shop, 1.0, 2.0, 3.0)).`when`(f.display).location
+        doReturn(UUID(0, 61)).`when`(f.player).uniqueId
+        val seller = mock(OfflinePlayer::class.java)
+        doReturn(UUID(0, 7)).`when`(seller).uniqueId
+        val stolen = f.persistence.getSaleSnapshot(f.display)!!
+
+        val heard = mutableListOf<Any>()
+        val recorder = mock(Plugin::class.java)
+        ChronicleEvent.getHandlerList().register(RegisteredListener(object : Listener {}, { _, _ -> }, EventPriority.MONITOR, recorder, false))
+        val events = mock(PluginManager::class.java) { call -> if (call.method.name == "callEvent") heard.add(call.getArgument(0)); null }
+        try {
+            mockStatic(Bukkit::class.java).use { bukkit ->
+                bukkit.`when`<PluginManager> { Bukkit.getPluginManager() }.thenReturn(events)
+                bukkit.`when`<Boolean> { Bukkit.isPrimaryThread() }.thenReturn(true)
+                bukkit.`when`<World> { Bukkit.getWorld(UUID(0, 5)) }.thenReturn(shop)
+                bukkit.`when`<OfflinePlayer> { Bukkit.getOfflinePlayerIfCached("Seller") }.thenReturn(seller)
+                f.persistence.setCreatorName(f.display, "Seller")
+                f.theft.reportStolen(f.player, f.display, stolen)
+                f.persistence.setCreatorName(f.display, "Renamed Since")
+                f.theft.reportStolen(f.player, f.display, stolen)
+            }
+        } finally {
+            ChronicleEvent.getHandlerList().unregister(recorder)
+        }
+
+        val (known, unknown) = heard.map { it as ChronicleEvent }
+        assertEquals("sneakygrounditems.item_stolen", known.type)
+        assertEquals(UUID(0, 61), known.actor?.account)
+        assertEquals(listOf(UUID(0, 7)), known.targets.map { it.account })
+        assertEquals(listOf("item:bread"), known.things.map { it.toString() })
+        assertEquals(mapOf<String, Any>("amount" to 3L), known.details)
+        assertEquals(ChronicleEvent.Place(UUID(0, 5), 1.0, 2.0, 3.0), known.place)
+        assertTrue(unknown.targets.isEmpty())
     }
 
     private class Fixture {
