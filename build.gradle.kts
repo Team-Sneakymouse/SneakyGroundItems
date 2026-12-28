@@ -40,7 +40,7 @@ dependencies {
     implementation(kotlin("stdlib"))
     paperweight.paperDevBundle("26.2.build.117-stable")
     // plots and plot membership (optional at runtime; only integration/sneakyplots names it)
-    compileOnly("io.github.team-sneakymouse:sneakyplots:2026.11.22-0f66c9dd3f24") {
+    compileOnly("io.github.team-sneakymouse:sneakyplots:2026.12.26-272a8ebcc2c4") {
         isTransitive = false
     }
     // 23.3 was vendored; PlayPro Maven publishes through 23.2 / 24.x (listeners used by audit logger present).
@@ -58,7 +58,12 @@ dependencies {
     compileOnly("io.github.team-sneakymouse:magicspells:2026.10.15-f0a44ae377a3") {
         isTransitive = false
     }
-    compileOnly("io.github.team-sneakymouse:sneakybagofholding:2026.10.09-a79a55f6d44b") {
+    // stock for a restock (optional at runtime)
+    compileOnly("io.github.team-sneakymouse:sneakybagofholding:2026.12.26-ecc0dc13fea6") {
+        isTransitive = false
+    }
+    // the Duel Disks' card bonuses (optional at runtime; only integration/CardMoves names it)
+    compileOnly("io.github.team-sneakymouse:sneakyskills:2026.12.28-f825d3bdbf3d") {
         isTransitive = false
     }
     // optional at runtime: SneakyDiagnostics measures the plugin when installed (integration/Probe.java); never bundled

@@ -28,17 +28,24 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
-    # Optional: plots and plot membership (integration/sneakyplots). Without it nothing is in a plot.
+    # Optional: plots and plot membership (integration/sneakyplots). Without it nothing is in a plot. No order: it's asked
+    # at each use, and its plots load after every plugin is enabled anyway.
     SneakyPlots:
-      load: BEFORE
+      load: OMIT
       required: false
       join-classpath: true
     CoreProtect:
       load: BEFORE
       required: false
       join-classpath: true
+    # Optional: a restock also takes its stock from the bag (commerce/GroundItemCommerceService.kt), asked at each restock.
     SneakyBagOfHolding:
-      load: BEFORE
+      load: OMIT
+      required: false
+      join-classpath: true
+    # Optional: the Duel Disk bonus Itchy and Sorry (integration/CardMoves.kt).
+    SneakySkills:
+      load: OMIT
       required: false
       join-classpath: true
     # Optional: measurements only (integration/Probe.java). join-classpath lets the probe see its API.

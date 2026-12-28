@@ -1,19 +1,21 @@
 package com.danidipp.sneakygrounditems.integration
 
+import com.sneakyskills.api.CardsApi
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 
 /** Tells SneakySkills (its CardsApi) who took somebody else's placed item, for the Duel Disk bonus Itchy and Sorry. */
 object CardMoves {
-    /** [creator]: the name of whoever put it down; nothing happens while they are away. */
+    /**
+     * [creator]: the name of whoever put it down; nothing happens while they are away. Never throws: the item is off
+     * the ground and not with the thief yet when this is called, so a failure in SneakySkills must not stop that.
+     */
     fun stolen(thief: Player, creator: String?) {
         val owner = creator?.let(Bukkit::getPlayerExact)?.takeIf { it != thief } ?: return
-        val plugin = Bukkit.getPluginManager().getPlugin("SneakySkills")?.takeIf { it.isEnabled } ?: return
+        if (!Bukkit.getPluginManager().isPluginEnabled("SneakySkills")) return
         try {
-            Class.forName("com.sneakyskills.api.CardsApi", true, plugin.javaClass.classLoader)
-                .getMethod("stolen", Player::class.java, Player::class.java).invoke(null, thief, owner)
-        } catch (_: ReflectiveOperationException) {
-        } catch (_: LinkageError) {
+            CardsApi.stolen(thief, owner)
+        } catch (_: Throwable) {
         }
     }
 }
