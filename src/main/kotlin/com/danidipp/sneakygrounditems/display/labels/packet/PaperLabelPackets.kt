@@ -9,6 +9,7 @@ import io.netty.channel.ChannelHandlerContext
 import io.netty.channel.ChannelOutboundHandlerAdapter
 import io.netty.channel.ChannelPromise
 import io.papermc.paper.adventure.PaperAdventure
+import it.unimi.dsi.fastutil.ints.IntList
 import net.minecraft.network.FriendlyByteBuf
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
@@ -26,10 +27,19 @@ import org.bukkit.craftbukkit.entity.CraftPlayer
 import org.bukkit.plugin.Plugin
 import org.joml.Quaternionf
 import org.joml.Vector3f
+import java.lang.invoke.MethodHandle
+import java.lang.invoke.MethodHandles
 import java.util.UUID
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
+
+/** getEntityIds on 26.2 (which this is compiled against), entityIds on 26.4. */
+private val REMOVED_IDS: MethodHandle = MethodHandles.publicLookup().unreflect(
+    ClientboundRemoveEntitiesPacket::class.java.methods.first { it.name == "getEntityIds" || it.name == "entityIds" },
+)
+
+private fun removedIds(packet: ClientboundRemoveEntitiesPacket): IntList = REMOVED_IDS.invoke(packet) as IntList
 
 /** All version-specific names and all outbound stream ownership live in this adapter. */
 internal class PaperLabelPackets(private val plugin: Plugin) : LabelPackets {
@@ -176,7 +186,7 @@ internal class PaperLabelPackets(private val plugin: Plugin) : LabelPackets {
                 is ClientboundRemoveEntitiesPacket -> {
                     ctx.write(message, promise)
                     safely {
-                        val removed = message.entityIds
+                        val removed = removedIds(message)
                         for (index in 0 until removed.size) {
                             val parent = removed.getInt(index)
                             knownItems.remove(parent)
