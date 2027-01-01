@@ -165,7 +165,7 @@ class TakeOffSaleTest {
         val persistence = PersistenceService(testPlugin())
         val runtime = GroundItemRuntimeStateService()
         val economy = FakeEconomy()
-        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
+        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN, FakeEconomy.NOTE_IDS)
         val inventory = mock(GroundItemInventoryService::class.java)
         val placement = mock(PlacementService::class.java)
         val fullSize = Transformation(Vector3f(), Quaternionf(), Vector3f(2f), Quaternionf())

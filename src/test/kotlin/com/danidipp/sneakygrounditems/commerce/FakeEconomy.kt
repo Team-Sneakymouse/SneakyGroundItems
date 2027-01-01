@@ -35,6 +35,7 @@ internal class FakeEconomy : Books, Counter {
             CoinUnit("silver", 50, "Silver", "Silver", "s"),
             CoinUnit("penny", 1, "Penny", "Pennies", "p"),
         )
+        val NOTE_IDS = setOf("item-princessDollar10k", "item-casinoDollar1k")
     }
 
     val types = mutableMapOf<String, AccountType>()

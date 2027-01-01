@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 class RetiredPriceLogTest {
     private val persistence = PersistenceService(testPlugin())
     private val economy = FakeEconomy()
-    private val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
+    private val money = GroundItemMoney(economy, economy, FakeEconomy.COIN, FakeEconomy.NOTE_IDS)
     private val warnings = mutableListOf<String>()
     private val logger = Logger.getAnonymousLogger().apply {
         useParentHandlers = false

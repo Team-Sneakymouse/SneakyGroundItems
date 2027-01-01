@@ -601,6 +601,36 @@ class GroundItemCommercePresentationTest {
         assertTrue(f.persistence.isRestocked(f.listing))
     }
 
+    @Test fun aNoteIsNotSoldForWinningsOnlyForCoin() {
+        val f = Fixture()
+        f.persistence.setGroundItemState(f.display, GroundItemState.NORMAL)
+        doReturn("item-princessDollar10k").`when`(f.metadata).getMagicItemId(f.original)
+        doReturn(true).`when`(f.locks).isPlotMember(f.player, Location(f.world, 0.0, 0.0, 0.0))
+        doReturn(LockService.LockMode.NONE).`when`(f.locks).getLockMode(f.display)
+
+        for (account in WinningsAccount.entries) {
+            val result = f.commerce.sellGroundItem(f.player, f.display, StoredPrice.Winnings(account, 10_000))
+            assertFalse(result.success)
+            assertEquals(Component.text("Notes cannot be sold for ${account.currencyName}"), result.message)
+            assertEquals(GroundItemState.NORMAL, f.persistence.getGroundItemState(f.display))
+        }
+
+        assertTrue(f.commerce.sellGroundItem(f.player, f.display, StoredPrice.Coins("gold", 10)).success)
+    }
+
+    @Test fun aNoteAlreadyUpForWinningsCannotBeBought() {
+        val f = Fixture()
+        val winnings = f.winningsSale()
+        f.economy.set(winnings, 30_000)
+        doReturn("item-princessDollar10k").`when`(f.metadata).getMagicItemId(f.original)
+
+        f.buy()
+
+        assertStillForSale(f)
+        assertEquals(30_000, f.economy.get(winnings))
+        verify(f.player).sendMessage(Component.text("Notes cannot be bought with Princess Dollars", NamedTextColor.RED))
+    }
+
     private fun assertStillForSale(f: Fixture) {
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         assertSame(f.original, f.stack)
@@ -627,7 +657,7 @@ class GroundItemCommercePresentationTest {
         val persistence = PersistenceService(testPlugin())
         val runtime = GroundItemRuntimeStateService()
         val economy = FakeEconomy()
-        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
+        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN, FakeEconomy.NOTE_IDS)
         val inventory = mock(GroundItemInventoryService::class.java)
         val locks = mock(LockService::class.java)
         val paymentModels = mutableListOf<NamespacedKey>()

@@ -86,6 +86,9 @@ internal class GroundItemCommerceService(
         if (state == GroundItemState.NORMAL && !player.hasPermission(Command.ADMIN_PERMISSION) && metadataService.isExplicitlyUnsellable(display.itemStack)) {
             return GroundItemCommandResult(false, Component.text("That item cannot be sold"))
         }
+        if (!money.maySell(metadataService.getMagicItemId(display.itemStack), price)) {
+            return GroundItemCommandResult(false, Component.text("Notes cannot be sold for ${PriceFormat.name(price)}"))
+        }
         if (!lockService.isPlotMember(player, display.location)) {
             return GroundItemCommandResult(false, Component.text("You must be a plot member where the ground item is placed"))
         }
@@ -210,6 +213,11 @@ internal class GroundItemCommerceService(
                 return
             }
 
+            // listed before notes could no longer be sold for winnings
+            if (!money.maySell(metadataService.getMagicItemId(display.itemStack), price.stored)) {
+                refuse(player, "Notes cannot be bought with ${PriceFormat.name(price.stored)}")
+                return
+            }
             if (!money.running()) {
                 refuse(player, "The economy is unavailable right now; try again in a moment")
                 return
