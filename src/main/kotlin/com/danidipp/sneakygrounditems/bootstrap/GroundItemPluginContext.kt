@@ -55,9 +55,7 @@ internal data class GroundItemPluginContext(
             val displayService = GroundItemDisplayService(persistence, lockService, placementService, metadataService)
             val migrationService = GroundItemMigrationService(plugin, persistence)
             val coin = SneakyEconomy.currencies().currency(COIN).orElseThrow { IllegalStateException("the economy has no currency $COIN") }
-            val notes = SneakyEconomy.notes()
-            val noteIds = notes.kinds().flatMap(notes::notes).map { it.itemId() }.toSet()
-            val money = GroundItemMoney(SneakyEconomy.books(), SneakyEconomy.counter(), coin, noteIds)
+            val money = GroundItemMoney(SneakyEconomy.books(), SneakyEconomy.counter(), coin)
             val retiredPrices = RetiredPriceLog(plugin.logger, persistence, money)
             val commerceService = GroundItemCommerceService(
                 plugin = plugin,

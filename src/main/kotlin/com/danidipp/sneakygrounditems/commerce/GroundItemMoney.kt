@@ -22,15 +22,7 @@ internal class GroundItemMoney(
     private val counter: Counter,
     /** The economy's coin currency: penny, silver and gold are its units. */
     val coin: Currency,
-    /** The item ids of the economy's special notes: Princess and Space Vegas Dollars, and the kinds that are pretend money. */
-    private val noteIds: Set<String>,
 ) {
-    /**
-     * Whether the item [itemId] may be sold at [price]. A special note is never sold for winnings: that would turn the
-     * winnings on a paystub into notes.
-     */
-    fun maySell(itemId: String?, price: StoredPrice): Boolean = price !is StoredPrice.Winnings || itemId !in noteIds
-
     /** Whether the economy takes transfers now. */
     fun running(): Boolean = books.running()
 
