@@ -16,6 +16,7 @@ import com.danidipp.sneakygrounditems.interaction.GroundItemLookupService
 import com.danidipp.sneakygrounditems.lock.LockService
 import com.danidipp.sneakygrounditems.migration.GroundItemMigrationService
 import com.danidipp.sneakygrounditems.migration.RetiredPriceLog
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import com.danidipp.sneakygrounditems.persistence.PersistenceService
 import com.danidipp.sneakygrounditems.runtime.GroundItemRuntimeStateService
 import com.sneakyeconomy.api.SneakyEconomy
@@ -55,7 +56,11 @@ internal data class GroundItemPluginContext(
             val displayService = GroundItemDisplayService(persistence, lockService, placementService, metadataService)
             val migrationService = GroundItemMigrationService(plugin, persistence)
             val coin = SneakyEconomy.currencies().currency(COIN).orElseThrow { IllegalStateException("the economy has no currency $COIN") }
-            val money = GroundItemMoney(SneakyEconomy.books(), SneakyEconomy.counter(), coin)
+            val economyNotes = SneakyEconomy.notes()
+            val notes = WinningsAccount.entries.associateWith { account ->
+                economyNotes.notes(economyNotes.kinds().first { it.id() == account.noteKind }).map { it.itemId() }.toSet()
+            }
+            val money = GroundItemMoney(SneakyEconomy.books(), SneakyEconomy.counter(), coin, notes)
             val retiredPrices = RetiredPriceLog(plugin.logger, persistence, money)
             val commerceService = GroundItemCommerceService(
                 plugin = plugin,

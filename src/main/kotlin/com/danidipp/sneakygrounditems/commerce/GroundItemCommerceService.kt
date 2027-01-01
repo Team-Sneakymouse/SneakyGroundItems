@@ -220,8 +220,9 @@ internal class GroundItemCommerceService(
             }
 
             val winnings = (price.stored as? StoredPrice.Winnings)?.account
+            val itemId = metadataService.getMagicItemId(display.itemStack)
             val paid = try {
-                money.buy(player.uniqueId, price.money, winnings, itemName(display))
+                money.buy(player.uniqueId, price.money, winnings, itemName(display), itemId)
             } catch (unregistered: IllegalArgumentException) {
                 // No plugin here registered the winnings account type (SneakyCasino does not run on every server).
                 if (winnings == null) throw unregistered
@@ -233,10 +234,14 @@ internal class GroundItemCommerceService(
                 if (refused.isPresent) {
                     refuse(player, GroundItemMoney.refusal(refused.get()))
                 } else {
-                    val shortfall = money.shortfall(player.uniqueId, price.money, winnings)
+                    val shortfall = money.shortfall(player.uniqueId, price.money, winnings, itemId)
                         .map { ShortfallText.lines(it) }
                         .orElseGet { listOf(Component.text("You need ${PriceFormat.money(paid.missing())} more to buy this")) }
-                    val lines = if (winnings == null) shortfall else listOf(Component.text(winnings.notEnough)) + shortfall
+                    val lines = when {
+                        winnings == null -> shortfall
+                        money.isNoteOf(winnings, itemId) -> listOf(Component.text(winnings.notEnoughForNotes)) + shortfall
+                        else -> listOf(Component.text(winnings.notEnough)) + shortfall
+                    }
                     refuse(player, lines.map { it.color(NamedTextColor.RED) })
                 }
                 return

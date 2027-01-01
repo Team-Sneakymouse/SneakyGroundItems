@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class GroundItemMoneyTest {
     private val economy = FakeEconomy()
-    private val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
+    private val money = GroundItemMoney(economy, economy, FakeEconomy.COIN, FakeEconomy.NOTES)
 
     @Test fun aPriceSetInACoinChargesItsCountTimesTheEconomysValueOfThatCoin() {
         assertEquals(100L, money.price(StoredPrice.Coins("penny", 100))?.amount())

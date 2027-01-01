@@ -1,5 +1,6 @@
 package com.danidipp.sneakygrounditems.commerce
 
+import com.danidipp.sneakygrounditems.model.WinningsAccount
 import com.sneakyeconomy.api.Account
 import com.sneakyeconomy.api.AccountType
 import com.sneakyeconomy.api.Books
@@ -34,6 +35,10 @@ internal class FakeEconomy : Books, Counter {
             CoinUnit("gold", 2500, "Gold", "Gold", "g"),
             CoinUnit("silver", 50, "Silver", "Silver", "s"),
             CoinUnit("penny", 1, "Penny", "Pennies", "p"),
+        )
+        val NOTES = mapOf(
+            WinningsAccount.PONY to setOf("item-princessDollar10k"),
+            WinningsAccount.CASINO to setOf("item-casinoDollar10k"),
         )
     }
 

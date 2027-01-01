@@ -22,7 +22,12 @@ internal class GroundItemMoney(
     private val counter: Counter,
     /** The economy's coin currency: penny, silver and gold are its units. */
     val coin: Currency,
+    /** The item ids of the notes that are cash of each winnings account. */
+    private val notes: Map<WinningsAccount, Set<String>>,
 ) {
+    /** Whether the item [itemId] is a note of [winnings]. */
+    fun isNoteOf(winnings: WinningsAccount, itemId: String?): Boolean = itemId in notes.getValue(winnings)
+
     /** Whether the economy takes transfers now. */
     fun running(): Boolean = books.running()
 
@@ -52,20 +57,23 @@ internal class GroundItemMoney(
     /**
      * The buyer pays [price] into the world account [BUY]: carried cash first, then the worn character's wallet, never
      * the bank. A price in [winnings] takes the worn character's account of that type only (the economy has the notes
-     * of it they carry pay first), never cash, wallet or bank. Throws [IllegalArgumentException] when no plugin here
-     * registered that account type. [item] is what is bought, in words, for a payer of the economy that pays in the
-     * buyer's place and lists it (statement 102).
+     * of it they carry pay first), never cash, wallet or bank; when a note of that account is for sale ([itemId]), the
+     * notes they carry don't pay either, so a note never buys its own kind. Throws [IllegalArgumentException] when no
+     * plugin here registered that account type. [item] is what is bought, in words, for a payer of the economy that
+     * pays in the buyer's place and lists it (statement 102).
      */
-    fun buy(buyer: UUID, price: Money, winnings: WinningsAccount?, item: String): Counter.Paid =
-        counter.charge(buyCharge(buyer, price, winnings).purchase(MERCHANT, item))
+    fun buy(buyer: UUID, price: Money, winnings: WinningsAccount?, item: String, itemId: String?): Counter.Paid =
+        counter.charge(buyCharge(buyer, price, winnings, itemId).purchase(MERCHANT, item))
 
     /** What the buyer lacks for [price], asked with the charge [buy] makes, without its words. */
-    fun shortfall(buyer: UUID, price: Money, winnings: WinningsAccount? = null): Optional<Counter.Shortfall> =
-        counter.shortfall(buyCharge(buyer, price, winnings))
+    fun shortfall(buyer: UUID, price: Money, winnings: WinningsAccount?, itemId: String?): Optional<Counter.Shortfall> =
+        counter.shortfall(buyCharge(buyer, price, winnings, itemId))
 
-    private fun buyCharge(buyer: UUID, price: Money, winnings: WinningsAccount?): Charge {
+    private fun buyCharge(buyer: UUID, price: Money, winnings: WinningsAccount?, itemId: String?): Charge {
         val charge = Charge.of(buyer, price, Account.world(BUY), BUY)
-        return if (winnings == null) charge else charge.first(winnings.typeId).withoutCoins().withoutWallet()
+        if (winnings == null) return charge
+        val fromWinnings = charge.first(winnings.typeId).withoutCoins().withoutWallet()
+        return if (isNoteOf(winnings, itemId)) fromWinnings.withoutSpecialNotes() else fromWinnings
     }
 
     /** Pays [amount] from the world account [COLLECT] into the wallet of the character the collector wears. */

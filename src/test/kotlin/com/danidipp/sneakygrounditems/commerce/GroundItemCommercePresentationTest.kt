@@ -520,6 +520,7 @@ class GroundItemCommercePresentationTest {
         assertEquals(listOf<Charge.Source>(Charge.Source.Own(WinningsAccount.PONY.typeId)), charge.first())
         assertFalse(charge.coins(), "cash never pays a winnings price")
         assertFalse(charge.wallet(), "the wallet never pays a winnings price")
+        assertTrue(charge.specialNotes(), "carried notes pay for anything but their own kind")
         assertEquals(buyAccount, charge.to())
         assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
         assertEquals(StoredPrice.Winnings(WinningsAccount.PONY, 10), f.persistence.getStoredPrice(f.display))
@@ -601,6 +602,32 @@ class GroundItemCommercePresentationTest {
         assertTrue(f.persistence.isRestocked(f.listing))
     }
 
+    @Test fun onlyTheWinningsPayForNotesOfTheirOwnKind() {
+        for (account in WinningsAccount.entries) for ((kind, ids) in FakeEconomy.NOTES) {
+            val f = Fixture()
+            f.economy.set(f.winningsSale(account), 30_000)
+            doReturn(ids.single()).`when`(f.metadata).getMagicItemId(f.original)
+
+            f.buy()
+
+            assertEquals(GroundItemState.PAYMENT, f.persistence.getGroundItemState(f.display))
+            assertEquals(kind != account, f.economy.charges.single().specialNotes(), "$kind notes for $account")
+        }
+    }
+
+    @Test fun aBuyerShortOfWinningsForANoteIsToldTheirNotesDoNotCount() {
+        val f = Fixture()
+        f.economy.set(f.winningsSale(), 1_000)
+        doReturn("item-princessDollar10k").`when`(f.metadata).getMagicItemId(f.original)
+
+        f.buy()
+
+        assertStillForSale(f)
+        verify(f.player).sendMessage(
+            Component.text("Your pony winnings don't cover this, and Princess Dollar notes can't buy Princess Dollar notes.", NamedTextColor.RED),
+        )
+    }
+
     private fun assertStillForSale(f: Fixture) {
         assertEquals(GroundItemState.SALE, f.persistence.getGroundItemState(f.display))
         assertSame(f.original, f.stack)
@@ -627,7 +654,7 @@ class GroundItemCommercePresentationTest {
         val persistence = PersistenceService(testPlugin())
         val runtime = GroundItemRuntimeStateService()
         val economy = FakeEconomy()
-        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN)
+        val money = GroundItemMoney(economy, economy, FakeEconomy.COIN, FakeEconomy.NOTES)
         val inventory = mock(GroundItemInventoryService::class.java)
         val locks = mock(LockService::class.java)
         val paymentModels = mutableListOf<NamespacedKey>()
